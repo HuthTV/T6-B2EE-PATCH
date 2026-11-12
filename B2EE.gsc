@@ -298,6 +298,7 @@ init_stats()
 process_split()
 {
     self.split_index = level.B2EE_SPLIT_NUM;
+    if(level.B2EE_SPLIT_LIST[self.split_index] == "branch") level waittill("b2ee_side_set");
     self.split_id = level.B2EE_SPLIT_LIST[self.split_index];
 
     if(level.B2EE_HUD)
@@ -311,7 +312,7 @@ process_split()
 
     // capture once on completion, authoritative time
     self.completed_time = gettime() - level.B2EE_START_TIME;
-    if(self.split_id == "jetgun_power_off") handle_tranzit_branch();
+    if(self.split_id == "jetgun_power_off") self.split_label = tranzit_side_label();
     level.B2EE_SPLIT_NUM++;
     time = self.completed_time + level.timing_offset;
     if(level.B2EE_SPLIT_NUM == level.B2EE_SPLIT_LIST.size) level.B2EE_FINAL_TIME = time;
@@ -577,18 +578,33 @@ mob_afterlife_unfreeze_wait()
     }
 }
 
-handle_tranzit_branch()
+//Branch maps: the side's splits replace the "branch" placeholder in the split list
+set_side(side)
 {
-    if(level.B2EE_SIDE == "richtofen")
+    level.B2EE_SIDE = side;
+    splits = [];
+    foreach(split in level.B2EE_SPLIT_LIST)
     {
-        self.split_label = "Jetgun";
-        level.B2EE_SPLIT_LIST = combinearrays(level.B2EE_SPLIT_LIST, array("tower", "EMP"));
+        if(split == "branch") splits = combinearrays(splits, level.B2EE_BRANCH_SPLITS[level.script][side]);
+        else splits[splits.size] = split;
     }
-    else if(level.B2EE_SIDE == "maxis")
-    {
-        self.split_label = "Power off";
-        level.B2EE_SPLIT_LIST = combinearrays(level.B2EE_SPLIT_LIST, array("turbines"));
-    }
+    level.B2EE_SPLIT_LIST = splits;
+    level notify("b2ee_side_set");
+}
+
+//The TranZit side is picked by the first split, which is named after it
+tranzit_side_label()
+{
+    if(level.B2EE_SIDE == "richtofen") return "Jetgun";
+    return "Power off";
+}
+
+//The Buried side is locked when a tower is built
+buried_side_watch()
+{
+    flag_wait_any("sq_is_max_tower_built", "sq_is_ric_tower_built");
+    if(flag("sq_is_max_tower_built")) set_side("maxis");
+    else set_side("richtofen");
 }
 
 game_over_wait()
@@ -614,14 +630,14 @@ wait_for_split(split)
                 if( level.sq_progress["rich"]["A_jetgun_built"] > 0 )
                 {
                     split = true;
-                    level.B2EE_SIDE = "richtofen";
+                    set_side("richtofen");
                     continue;
                 }
 
                 if( level.power_event_in_progress )
                 {
                     split = true;
-                    level.B2EE_SIDE = "maxis";
+                    set_side("maxis");
                     continue;
                 }
 
@@ -703,6 +719,18 @@ wait_for_split(split)
         case "time_travel":
         waittillframeend;
         while(!flag("sq_tpo_special_round_active") && !flag("sq_wisp_saved_with_time_bomb")) poll_frame();
+            break;
+
+        //Buried Maxis, stage ip
+        case "bells":
+            flag_wait("sq_ip_puzzle_complete");
+            break;
+
+        //Buried Richtofen, stage ip: every maze lever pulled once, right or wrong
+        case "levers":
+            lever_count = getstructarray("sq_maze_lever", "targetname").size;
+            waittillframeend;
+            while(!isdefined(level.sq_ml_curr_lever) || level.sq_ml_curr_lever < lever_count) poll_frame();
             break;
 
         case "sharpshooter":
@@ -1248,6 +1276,8 @@ setup_splits_and_labels()
     level.B2EE_LABELS["ghosts"] = "Ghosts";
     level.B2EE_LABELS["cipher"] = "Cipher";
     level.B2EE_LABELS["time_travel"] = "Time Travel";
+    level.B2EE_LABELS["bells"] = "Bells";
+    level.B2EE_LABELS["levers"] = "Levers";
     level.B2EE_LABELS["sharpshooter"] = "Sharpshooter";
     level.B2EE_LABELS["mined_games"] = "Mined Games";
 
@@ -1265,19 +1295,19 @@ setup_splits_and_labels()
     // ====== Split Lists ======
 
     splits = [];
-    splits["zm_transit"] = array("jetgun_power_off");
+    splits["zm_transit"] = strtok("jetgun_power_off|branch", "|");
     splits["zm_highrise"] = strtok("highrise_symbols|highrise_perks", "|");
 
     if(IS_SOLO)
     {
         splits["zm_prison"] = strtok("dryer|gondola_1|plane_1|gondola_2|plane_2|gondola_3|plane_3|codes|headphones", "|");
-        splits["zm_buried"] = strtok("boxhit|ghosts|cipher|time_travel|sharpshooter", "|");
+        splits["zm_buried"] = strtok("boxhit|ghosts|cipher|time_travel|branch|sharpshooter", "|");
         splits["zm_tomb"] = strtok("NML|boxes|staff_1|staff_2|staff_3|staff_4|AFD|rain_fire|freedom", "|");
     }
     else
     {
         splits["zm_prison"] = strtok("plane_1|plane_2|plane_3|codes|fight", "|");
-        splits["zm_buried"] = strtok("cipher|time_travel|sharpshooter", "|");
+        splits["zm_buried"] = strtok("cipher|time_travel|branch|sharpshooter", "|");
         splits["zm_tomb"] = strtok("boxes|AFD|freedom", "|");
     }
 
@@ -1287,6 +1317,18 @@ setup_splits_and_labels()
     }
 
     level.B2EE_SPLIT_LIST = splits[level.script];
+
+    // ====== Branch Splits (replace "branch" once the side is known) ======
+
+    level.B2EE_BRANCH_SPLITS = [];
+    level.B2EE_BRANCH_SPLITS["zm_transit"] = [];
+    level.B2EE_BRANCH_SPLITS["zm_buried"] = [];
+    level.B2EE_BRANCH_SPLITS["zm_transit"]["richtofen"] = array("tower", "EMP");
+    level.B2EE_BRANCH_SPLITS["zm_transit"]["maxis"] = array("turbines");
+    level.B2EE_BRANCH_SPLITS["zm_buried"]["richtofen"] = array("levers");
+    level.B2EE_BRANCH_SPLITS["zm_buried"]["maxis"] = array("bells");
+
+    if(IS_BURIED) level thread buried_side_watch();
 }
 
 game_time_string(time)
