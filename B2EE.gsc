@@ -7,6 +7,7 @@
 #define SOLO_NETWORK_FRAME 100
 #define COOP_NETWORK_FRAME 50
 #define SUPER_Y_INCREMENT 305
+#define SUPER_EMP_LIGHTS 2 //lamp posts the Richtofen EMP step needs in Super mode (vanilla 4)
 #define TIMER_Y_INCREMENT 16
 #define TIMER_X_OFFSET 2
 #define IS_MOB (level.script == "zm_prison")
@@ -52,7 +53,14 @@ init()
     set_dvar_if_unset("EE_madeup", 1);
     set_dvar_if_unset("EE_anticheat", 1);
 
-    thread madeup_replaces();
+    if(getDvarInt("EE_madeup"))
+    {
+        thread madeup_replaces();
+        if(level.B2EE_SUPER_TIMING)
+        {
+            thread super_replaces();
+        }
+    }
     thread run_anticheat();
     thread setup_start_data();
     thread on_player_connect();
@@ -1229,39 +1237,43 @@ game_time_string(time)
 
 madeup_replaces()
 {
-    if(getDvarInt("EE_madeup"))
+    switch ( level.script )
     {
-        switch ( level.script )
-        {
-            case "zm_transit": //tranzit
-                replacefunc(getfunction("maps/mp/zm_transit_sq", "maxis_sidequest_b"), ::replace_maxis_sidequest_b);
-                replacefunc(getfunction("maps/mp/zm_transit_sq", "get_how_many_progressed_from"), ::replace_get_how_many_progressed_from);
-                break;
+        case "zm_transit": //tranzit
+            replacefunc(getfunction("maps/mp/zm_transit_sq", "maxis_sidequest_b"), ::replace_maxis_sidequest_b);
+            replacefunc(getfunction("maps/mp/zm_transit_sq", "get_how_many_progressed_from"), ::replace_get_how_many_progressed_from);
+            break;
 
-            case "zm_highrise": //die rise
-                replacefunc(getfunction("maps/mp/zm_highrise_sq_atd", "sq_atd_elevators"), ::replace_sq_atd_elevators);
-                replacefunc(getfunction("maps/mp/zm_highrise_sq_atd", "sq_atd_drg_puzzle"), ::replace_sq_atd_drg_puzzle);
-                replacefunc(getfunction("maps/mp/zm_highrise_sq_pts", "wait_for_all_springpads_placed"), ::replace_wait_for_all_springpads_placed);
-                replacefunc(getfunction("maps/mp/zm_highrise_sq_pts", "pts_should_player_create_trigs"), ::replace_pts_should_player_create_trigs);
-                replacefunc(getfunction("maps/mp/zm_highrise_sq_pts", "pts_should_springpad_create_trigs"), ::replace_pts_should_springpad_create_trigs);
-                replacefunc(getfunction("maps/mp/zm_highrise_sq_pts", "pts_putdown_trigs_create_for_spot"), ::replace_pts_putdown_trigs_create_for_spot);
-                replacefunc(getfunction("maps/mp/zm_highrise_sq_pts", "place_ball_think"), ::replace_place_ball_think);
-                break;
+        case "zm_highrise": //die rise
+            replacefunc(getfunction("maps/mp/zm_highrise_sq_atd", "sq_atd_elevators"), ::replace_sq_atd_elevators);
+            replacefunc(getfunction("maps/mp/zm_highrise_sq_atd", "sq_atd_drg_puzzle"), ::replace_sq_atd_drg_puzzle);
+            replacefunc(getfunction("maps/mp/zm_highrise_sq_pts", "wait_for_all_springpads_placed"), ::replace_wait_for_all_springpads_placed);
+            replacefunc(getfunction("maps/mp/zm_highrise_sq_pts", "pts_should_player_create_trigs"), ::replace_pts_should_player_create_trigs);
+            replacefunc(getfunction("maps/mp/zm_highrise_sq_pts", "pts_should_springpad_create_trigs"), ::replace_pts_should_springpad_create_trigs);
+            replacefunc(getfunction("maps/mp/zm_highrise_sq_pts", "pts_putdown_trigs_create_for_spot"), ::replace_pts_putdown_trigs_create_for_spot);
+            replacefunc(getfunction("maps/mp/zm_highrise_sq_pts", "place_ball_think"), ::replace_place_ball_think);
+            break;
 
-            case "zm_buried": //buried
-                replacefunc(getfunction("maps/mp/zm_buried_sq", "sq_metagame"), ::replace_sq_metagame);
-                replaceFunc(getfunction("maps/mp/zm_buried_sq_ctw", "ctw_max_wisp_enery_watch"), ::replace_ctw_max_wisp_enery_watch );
-                replacefunc(getfunction("maps/mp/zm_buried_sq_tpo", "_are_all_players_in_time_bomb_volume"), ::replace_are_all_players_in_time_bomb_volume);
-                replacefunc(getfunction("maps/mp/zm_buried_sq_ip", "sq_bp_set_current_bulb"), ::replace_sq_bp_set_current_bulb);
-                replacefunc(getfunction("maps/mp/zm_buried_sq_ows", "ows_target_delete_timer"), ::replace_ows_target_delete_timer);
-                replacefunc(getfunction("maps/mp/zm_buried_sq_ows", "ows_targets_start"), ::replace_ows_targets_start);
-                break;
-        }
-
-        flag_wait("initial_players_connected");
-        if ( IS_VICTIS ) navcard_set();
-        level.starting_player_count = level.players.size;
+        case "zm_buried": //buried
+            replacefunc(getfunction("maps/mp/zm_buried_sq", "sq_metagame"), ::replace_sq_metagame);
+            replaceFunc(getfunction("maps/mp/zm_buried_sq_ctw", "ctw_max_wisp_enery_watch"), ::replace_ctw_max_wisp_enery_watch );
+            replacefunc(getfunction("maps/mp/zm_buried_sq_tpo", "_are_all_players_in_time_bomb_volume"), ::replace_are_all_players_in_time_bomb_volume);
+            replacefunc(getfunction("maps/mp/zm_buried_sq_ip", "sq_bp_set_current_bulb"), ::replace_sq_bp_set_current_bulb);
+            replacefunc(getfunction("maps/mp/zm_buried_sq_ows", "ows_target_delete_timer"), ::replace_ows_target_delete_timer);
+            replacefunc(getfunction("maps/mp/zm_buried_sq_ows", "ows_targets_start"), ::replace_ows_targets_start);
+            break;
     }
+
+    flag_wait("initial_players_connected");
+    if ( IS_VICTIS ) navcard_set();
+    level.starting_player_count = level.players.size;
+}
+
+super_replaces()
+{
+    flag_wait("initial_players_connected");
+    if(IS_SOLO && IS_TRANZIT)
+        replacefunc(getfunction("maps/mp/zm_transit_sq", "richtofen_sidequest_c"), ::replace_richtofen_sidequest_c);
 }
 
 /* =============================================================================================  */
@@ -1340,6 +1352,70 @@ replace_get_how_many_progressed_from( story, a, b )
 	//MODIFIED END
 
 	return 0;
+}
+
+//[Richtofen] Super mode: EMP step completes after SUPER_EMP_LIGHTS lamp posts instead of 4
+replace_richtofen_sidequest_c()
+{
+    level endon( "power_off" );
+    level endon( "richtofen_sq_complete" );
+    screech_zones = getstructarray( "screecher_escape", "targetname" );
+    level thread [[getfunction("maps/mp/zm_transit_sq", "screecher_light_hint")]]();
+    level thread [[getfunction("maps/mp/zm_transit_sq", "screecher_light_on_sq")]]();
+    level.sq_richtofen_c_screecher_lights = [];
+
+    while ( true )
+    {
+        level waittill( "safety_light_power_off", screecher_zone );
+
+        if ( !level.sq_progress["rich"]["A_complete"] || !level.sq_progress["rich"]["B_complete"] )
+        {
+            level thread [[getfunction("maps/mp/zm_transit_sq", "richtofensay")]]( "vox_zmba_sidequest_emp_nomag_0" );
+            continue;
+        }
+
+        level.sq_richtofen_c_screecher_lights[level.sq_richtofen_c_screecher_lights.size] = screecher_zone;
+        level.sq_progress["rich"]["C_screecher_light"]++;
+
+        //MODIFIED: SUPER_EMP_LIGHTS lamps, not 4.
+        //Vanilla: if ( level.sq_progress["rich"]["C_screecher_light"] >= 4 )
+        if ( level.sq_progress["rich"]["C_screecher_light"] >= SUPER_EMP_LIGHTS )
+            break;
+        //MODIFIED END
+
+        //MODIFIED: the Super copy of the failure check.
+        //Vanilla: level thread check_for_richtofen_c_failure()
+        if ( !( isdefined( level.checking_for_richtofen_c_failure ) && level.checking_for_richtofen_c_failure ) )
+            level thread super_check_for_richtofen_c_failure();
+        //MODIFIED END
+    }
+
+    level thread [[getfunction("maps/mp/zm_transit_sq", "richtofensay")]]( "vox_zmba_sidequest_4emp_mag_0" );
+    level notify( "richtofen_c_complete" );
+    player = get_players();
+    player[0] setclientfield( "screecher_sq_lights", 0 );
+    level thread [[getfunction("maps/mp/zm_transit_sq", "richtofen_sidequest_complete_check")]]( "C_complete" );
+}
+
+//[Richtofen] Super mode: keeps the vanilla 5 s window for the 2 lamps, resets the count if the second lamp is not hit in time
+super_check_for_richtofen_c_failure()
+{
+    if ( !( isdefined( level.checking_for_richtofen_c_failure ) && level.checking_for_richtofen_c_failure ) )
+    {
+        level.checking_for_richtofen_c_failure = 1;
+        wait 5;
+
+        //MODIFIED: SUPER_EMP_LIGHTS lamps, not 4.
+        //Vanilla: if ( level.sq_progress["rich"]["C_screecher_light"] < 4 )
+        if ( level.sq_progress["rich"]["C_screecher_light"] < SUPER_EMP_LIGHTS )
+        //MODIFIED END
+        {
+            level thread [[getfunction("maps/mp/zm_transit_sq", "richtofensay")]]( "vox_zmba_sidequest_3emp_mag_0" );
+            level.sq_progress["rich"]["C_screecher_light"] = 0;
+        }
+
+        level.checking_for_richtofen_c_failure = 0;
+    }
 }
 
 /* =============================================================================================  */
