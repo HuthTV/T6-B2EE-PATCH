@@ -4,6 +4,16 @@
 #define SUPER_TIME_FILE "B2EE/B2EE_super.dat"
 #define STATS_FILE "B2EE/B2EE.stats"
 #define GIT_LINK "github.com/B2ORG/T6-B2EE-PATCH"
+#define COL_BLACK "^0"
+#define COL_RED "^1"
+#define COL_GREEN "^2"
+#define COL_YELLOW "^3"
+#define COL_BLUE "^4"
+#define COL_LIGHT_BLUE "^5"
+#define COL_PURPLE "^6"
+#define COL_WHITE "^7"
+#define COL_VARIABLE "^8"
+#define COL_GREY "^9"
 #define SOLO_NETWORK_FRAME 100
 #define COOP_NETWORK_FRAME 50
 #define SUPER_Y_INCREMENT 305
@@ -18,6 +28,7 @@
 #define IS_SOLO (level.players.size == 1)
 #define TIMER_ACTIVE_COLOR (0.99, 0.91, 0.99)
 #define TIMER_COMPLETE_COLOR (0.99, 0.58, 0.99)
+#define COLOR_TXT(__txt, __color) __color + __txt + COL_WHITE
 #define FS_WRITE_CLOSE(path, data) owc_handle = fs_fopen(path, "write"); fs_write(owc_handle, data); fs_fclose(owc_handle)
 #define FS_READ_CLOSE(path, data) orc_handle = fs_fopen(path, "read"); data = fs_read(orc_handle); fs_fclose(orc_handle)
 #define IS_VICTIS (IS_TRANZIT || IS_DIE_RISE || IS_BURIED)
@@ -113,8 +124,50 @@ on_player_spawned()
     self waittill("spawned_player");
     if(IS_VICTIS) self thread upgrades_bank();
     wait 2.6;
-    self iprintln("^3B2EE^5 " + B2EE_VER + "^7 " + GIT_LINK);
+    self thread welcome_prints();
+}
+
+welcome_prints()
+{
+    self endon("disconnect");
+
+    self iprintln("B2^1EE^7 PATCH " + COLOR_TXT("V" + B2EE_VER, COL_RED));
+    wait 0.75;
+    self iprintln(compose_welcome_print());
+    wait 0.75;
+    self iprintln("Source: ^1" + GIT_LINK);
     if(level.B2EE_SUPER_PAUSED) self iprintln("^1Super mode active^7 - timer not started");
+}
+
+compose_welcome_print()
+{
+    return "PLUTONIUM | " + get_session_status_as_txt() + " | " + get_connection_status_as_txt() + " | " + get_graphic_content_as_txt();
+}
+
+is_online_game()
+{
+    return is_true(level.onlinegame);
+}
+
+get_connection_status_as_txt()
+{
+    if (is_online_game())
+        return COLOR_TXT("ONLINE", COL_GREEN);
+    return COLOR_TXT("OFFLINE", COL_YELLOW);
+}
+
+get_session_status_as_txt()
+{
+    if (sessionmodeisprivate())
+        return COLOR_TXT("PRIVATE", COL_GREEN);
+    return COLOR_TXT("SOLO", COL_YELLOW);
+}
+
+get_graphic_content_as_txt()
+{
+    if (!is_mature())
+        return COLOR_TXT("REDUCED GC", COL_YELLOW);
+    return COLOR_TXT("UNRESTRICTED GC", COL_GREEN);
 }
 
 super_timer()
