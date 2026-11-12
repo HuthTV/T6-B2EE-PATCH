@@ -553,6 +553,7 @@ wait_for_split(split)
         //Tranzit
         case "jetgun_power_off":
             level waittill("power_event_complete");
+            waittillframeend;
             split = false;
 
             while(!split)
@@ -571,20 +572,23 @@ wait_for_split(split)
                     continue;
                 }
 
-                wait 0.05;
+                poll_frame();
             }
             break;
 
         case "tower":
-            while(level.sq_progress["rich"]["A_jetgun_tower"] == 0) wait 0.05;
+            waittillframeend;
+            while(level.sq_progress["rich"]["A_jetgun_tower"] == 0) poll_frame();
             break;
 
         case "EMP":
-            while(level.sq_progress["rich"]["FINISHED"] == 0) wait 0.05;
+            waittillframeend;
+            while(level.sq_progress["rich"]["FINISHED"] == 0) poll_frame();
             break;
 
         case "turbines":
-            while(level.sq_progress["maxis"]["FINISHED"] == 0) wait 0.05;
+            waittillframeend;
+            while(level.sq_progress["maxis"]["FINISHED"] == 0) poll_frame();
             break;
 
         //Die Rise
@@ -621,7 +625,8 @@ wait_for_split(split)
 
         case "headphones":
             wait 10;
-            while( isdefined(level.m_headphones) ) wait 0.05;
+            waittillframeend;
+            while( isdefined(level.m_headphones) ) poll_frame();
             break;
 
         case "fight":
@@ -643,7 +648,8 @@ wait_for_split(split)
             break;
 
         case "time_travel":
-        while(!flag("sq_tpo_special_round_active") && !flag("sq_wisp_saved_with_time_bomb")) wait 0.05;
+        waittillframeend;
+        while(!flag("sq_tpo_special_round_active") && !flag("sq_wisp_saved_with_time_bomb")) poll_frame();
             break;
 
         case "sharpshooter":
@@ -660,8 +666,10 @@ wait_for_split(split)
             break;
 
         case "boxes":
-            while(level.n_soul_boxes_completed < 4) wait 0.05;
-            wait 4.3;
+            waittillframeend;
+            while(level.n_soul_boxes_completed < 4) poll_frame();
+            //split 4.3 s after the frame the fourth box filled. A wait started at frame end resumes a frame late.
+            wait 4.25;
             break;
 
         case "staff_1":
@@ -669,7 +677,8 @@ wait_for_split(split)
         case "staff_3":
         case "staff_4":
             curr = level.n_staffs_crafted;
-            while(curr == level.n_staffs_crafted && level.n_staffs_crafted < 4) wait 0.05;
+            waittillframeend;
+            while(curr == level.n_staffs_crafted && level.n_staffs_crafted < 4) poll_frame();
             break;
 
         case "rain_fire":
@@ -685,6 +694,13 @@ wait_for_split(split)
             level waittill("end_game");
             break;
     }
+}
+
+//Polled splits are checked at the end of the server frame, removing frame variability
+poll_frame()
+{
+    wait 0.05;
+    waittillframeend;
 }
 
 run_anticheat()
