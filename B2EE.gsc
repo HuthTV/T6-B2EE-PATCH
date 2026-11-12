@@ -1,5 +1,4 @@
 #define VERSION "6.4"
-#define PLUGIN_API 1 //T6EE_Plugin_Api level this timer is built for, must match exactly
 #define CFG_FILE "T6EE/T6EE.cfg"
 #define TIMER_FILE "T6EE/T6EE.dat"
 #define SUPER_TIME_FILE "T6EE/T6EE_super.dat"
@@ -49,8 +48,6 @@ init()
     level.T6EE_SUPER_TIMING = int(level.T6EE_CFG["super_timing"]) && IS_VICTIS;
     level.T6EE_SUPER_PAUSED = int(level.T6EE_CFG["super_timing"]) && !IS_VICTIS; //wrong map mid super run: leave run untouched
     if(isdefined(level.T6EE_Y_MAP_OFFSET[level.script])) level.T6EE_Y_OFFSET = level.T6EE_Y_MAP_OFFSET[level.script];
-
-    plugin_check();
 
     set_dvar_if_unset("EE_madeup", 1);
     set_dvar_if_unset("EE_anticheat", 1);
@@ -109,28 +106,7 @@ on_player_spawned()
     if(IS_VICTIS) self thread upgrades_bank();
     wait 2.6;
     self iprintln("^3T6EE^5 " + VERSION + "^7 " + GIT_LINK);
-    if(isdefined(level.T6EE_PLUGIN_STATUS)) self iprintln(level.T6EE_PLUGIN_STATUS);
     if(level.T6EE_SUPER_PAUSED) self iprintln("^1Super mode active^7 - timer not started");
-}
-
-//Plugin is optional. Decide once, before any plugin call, whether it is installed and its API matches.
-//An incompatible plugin is treated as absent so it cannot affect the timer.
-plugin_check()
-{
-    level.T6EE_PLUGIN = false;
-    if(level.T6EE_SUPER_PAUSED) return; //no plugin calls, LiveSplit keeps the super run
-    if(!builtinfunctionexists("T6EE_Plugin_Split")) return; //not installed
-
-    api = undefined;
-    if(builtinfunctionexists("T6EE_Plugin_Api")) api = invokebuiltin("T6EE_Plugin_Api");
-    if(!isdefined(api) || !isint(api)) api = 0; //predates T6EE_Plugin_Api or bad return
-
-    level.T6EE_PLUGIN = api == PLUGIN_API;
-    printf("T6EE plugin API " + api + ", timer requires " + PLUGIN_API + "\n");
-
-    //Accepted stays silent in game, like a missing plugin
-    if(api < PLUGIN_API) level.T6EE_PLUGIN_STATUS = "^1T6EE plugin outdated^7 - download latest plugin version";
-    if(api > PLUGIN_API) level.T6EE_PLUGIN_STATUS = "^1T6EE timer outdated for plugin^7 - download latest timer version";
 }
 
 super_timer()
@@ -166,7 +142,6 @@ setup_start_data()
     level.timing_offset = 0;
     level.non_first_super_map = false;
     flag_wait("initial_players_connected");
-    if(level.T6EE_PLUGIN && builtinfunctionexists("T6EE_Plugin_Mode")) invokebuiltin("T6EE_Plugin_Mode", level.T6EE_SUPER_TIMING ? "super" : "single");
     if(IS_VICTIS && level.T6EE_SUPER_TIMING) iprintln("Super EE timing ^2enabled");
     level.non_first_super_map = level.T6EE_SUPER_TIMING && (IS_DIE_RISE || IS_BURIED) && fs_testfile(SUPER_TIME_FILE);
 
@@ -180,10 +155,6 @@ setup_start_data()
     {
         //regular timing
         if(IS_TRANZIT && level.T6EE_SUPER_TIMING && fs_testfile(SUPER_TIME_FILE)) fs_remove(SUPER_TIME_FILE);
-        if( (!level.T6EE_SUPER_TIMING || IS_TRANZIT) && level.T6EE_PLUGIN && builtinfunctionexists("T6EE_Plugin_Reset"))
-        {
-            invokebuiltin("T6EE_Plugin_Reset", level.script);
-        }
     }
 }
 
@@ -283,7 +254,6 @@ process_split()
     level.T6EE_SPLIT_NUM++;
     time = self.completed_time + level.timing_offset;
     if(level.T6EE_SPLIT_NUM == level.T6EE_SPLIT_LIST.size) level.T6EE_FINAL_TIME = time;
-    send_livesplit_data(time, self.split_index);
     if(level.T6EE_HUD)
     {
         self update_split_hud(self.completed_time);
@@ -301,7 +271,6 @@ split_refresh()
 
         if(level.T6EE_HUD) self update_split_hud(time);
 
-        send_livesplit_data(time + level.timing_offset);
         wait 0.05;
     }
 }
@@ -567,25 +536,6 @@ game_over_wait()
     level waittill("end_game");
     wait 0.1; // dont conflict with origins/mob coop ending
     flag_set("game_over");
-}
-
-send_livesplit_data( time, split_index )
-{
-    if(!level.T6EE_PLUGIN) return;
-    if(IS_SOLO)
-    {
-        if(isdefined(split_index))
-        {
-            if(builtinfunctionexists("T6EE_Plugin_Split"))
-                invokebuiltin("T6EE_Plugin_Split",
-                    level.script, split_index, time);
-        }
-        else if(builtinfunctionexists("T6EE_Plugin_SetGameTime"))
-        {
-            invokebuiltin("T6EE_Plugin_SetGameTime",
-                level.script, level.T6EE_SPLIT_NUM, time);
-        }
-    }
 }
 
 wait_for_split(split)
