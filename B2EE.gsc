@@ -1305,7 +1305,10 @@ replace_maxis_sidequest_b()
 	{
 		level waittill( "stun_avogadro", avogadro );
 
+		//MODIFIED: solo needs one powered turbine, not two.
+		//Vanilla: if ( isdefined( level.sq_progress["maxis"]["A_turbine_1"] ) && is_true( level.sq_progress["maxis"]["A_turbine_1"].powered ) && ( isdefined( level.sq_progress["maxis"]["A_turbine_2"] ) && is_true( level.sq_progress["maxis"]["A_turbine_2"].powered ) ) )
 		if ( isdefined( level.sq_progress["maxis"]["A_turbine_1"] ) && is_true( level.sq_progress["maxis"]["A_turbine_1"].powered ) && ( IS_SOLO || ( isdefined( level.sq_progress["maxis"]["A_turbine_2"] ) && is_true( level.sq_progress["maxis"]["A_turbine_2"].powered ))) )
+		//MODIFIED END
 		{
 			if ( isdefined( avogadro ) && avogadro istouching( level.sq_volume ) )
 			{
@@ -1327,10 +1330,14 @@ replace_maxis_sidequest_b()
 //[Maxis] Allow solo player to progress
 replace_get_how_many_progressed_from( story, a, b )
 {
+	//MODIFIED: solo counts one turbine as both.
+	//Vanilla: if ( isdefined( level.sq_progress[story][a] ) && !isdefined( level.sq_progress[story][b] ) || !isdefined( level.sq_progress[story][a] ) && isdefined( level.sq_progress[story][b] ) )
+	//Vanilla: else if ( isdefined( level.sq_progress[story][a] ) && isdefined( level.sq_progress[story][b] ) )
 	if ( !IS_SOLO && (isdefined( level.sq_progress[story][a] ) && !isdefined( level.sq_progress[story][b] ) || !isdefined( level.sq_progress[story][a] ) && isdefined( level.sq_progress[story][b] )) )
 		return 1;
 	else if ( isdefined( level.sq_progress[story][a] ) && ( IS_SOLO || isdefined( level.sq_progress[story][b] ) ) )
 		return 2;
+	//MODIFIED END
 
 	return 0;
 }
@@ -1351,8 +1358,10 @@ replace_sq_atd_elevators()
         trig_elevator thread [[getfunction("maps/mp/zm_highrise_sq_atd", "sq_atd_watch_elevator")]]( a_elevator_flags[i] );
 	}
 
-    el = "sq_atd_elevator";
-	while( int(flag(el + "0")) + int(flag(el + "1")) + int(flag(el + "2")) + int(flag(el + "3")) < level.starting_player_count)
+    //MODIFIED: one elevator per player, not all four.
+    //Vanilla: while ( !flag( "sq_atd_elevator0" ) || !flag( "sq_atd_elevator1" ) || !flag( "sq_atd_elevator2" ) || !flag( "sq_atd_elevator3" ) )
+    while ( int( flag( "sq_atd_elevator0" ) ) + int( flag( "sq_atd_elevator1" ) ) + int( flag( "sq_atd_elevator2" ) ) + int( flag( "sq_atd_elevator3" ) ) < level.starting_player_count )
+    //MODIFIED END
 	{
 		flag_wait_any_array( a_elevator_flags );
 		wait 0.5;
@@ -1387,13 +1396,16 @@ replace_sq_atd_drg_puzzle()
 	for ( i = 0; i < a_puzzle_trigs.size; i++ )
         a_puzzle_trigs[i] thread [[getfunction("maps/mp/zm_highrise_sq_atd", "drg_puzzle_trig_think")]]( i );
 
+	//MODIFIED: one floor symbol per player, not four.
+	//Vanilla: while ( level.sq_atd_cur_drg < 4 )
 	while ( level.sq_atd_cur_drg < level.starting_player_count )
 		wait 1;
+	//MODIFIED END
 
     flag_set( "sq_atd_drg_puzzle_complete" );
+    //MODIFIED: the symbols nobody stood on are turned off and shown lit.
     foreach ( t_trig in a_puzzle_trigs )
     {
-        //Disable trigger and light icon for reamaning floor symbols
         if(t_trig.drg_active == 0)
         {
             t_trig disable_trigger();
@@ -1404,6 +1416,7 @@ replace_sq_atd_drg_puzzle()
             lit_icon.origin = original_pos;
         }
     }
+    //MODIFIED END
 
     level thread [[getfunction("maps/mp/zm_highrise_sq_atd", "vo_maxis_atd_order_complete")]]();
 }
@@ -1418,10 +1431,12 @@ replace_wait_for_all_springpads_placed( str_type, str_flag )
 		is_clear = 0;
 		foreach ( s_spot in a_spots )
 		{
+			//MODIFIED: one springpad per player, the other spots may stay empty.
 			if ( !isdefined( s_spot.springpad ) ) is_clear++;
 		}
 
 		if ( is_clear <= 4 - level.starting_player_count ) flag_set( str_flag );
+			//MODIFIED END
 		wait 1;
 	}
 }
@@ -1432,11 +1447,13 @@ replace_place_ball_think( t_place_ball, s_lion_spot )
 	t_place_ball endon( "delete" );
 	t_place_ball waittill( "trigger" );
 
-	if ( level.starting_player_count > 3 )	//normal behaviour
+	//MODIFIED: under 4 players the putdown triggers stay.
+	if ( level.starting_player_count > 3 )
 	{
         [[getfunction("maps/mp/zm_highrise_sq_pts", "pts_putdown_trigs_remove_for_spot")]]( s_lion_spot );
         [[getfunction("maps/mp/zm_highrise_sq_pts", "pts_putdown_trigs_remove_for_spot")]]( s_lion_spot.springpad_buddy );
 	}
+	//MODIFIED END
 
 	self.zm_sq_has_ball = undefined;
 	s_lion_spot.which_ball = self.which_ball;
@@ -1446,11 +1463,13 @@ replace_place_ball_think( t_place_ball, s_lion_spot )
 	flag_set( "pts_2_generator_" + level.current_generator + "_started" );
 	s_lion_spot.which_generator = level.current_generator;
 	level.current_generator++;
+	//MODIFIED: a springpad without a buddy flings to itself.
 	if ( !isdefined( s_lion_spot.springpad_buddy.springpad ) ) s_lion_spot.springpad_buddy.springpad = s_lion_spot.springpad;
+	//MODIFIED END
     s_lion_spot.springpad thread[[getfunction("maps/mp/zm_highrise_sq_pts", "pts_springpad_fling")]]( s_lion_spot.script_noteworthy, s_lion_spot.springpad_buddy.springpad );
 	self.t_putdown_ball delete();
 
-	//After first ball is flung, ball carrier may place theirs on the tample steam of opposite trajectory
+	//MODIFIED: 3 players: after the first fling, the ball carrier may place on the opposite trajectory.
 	if ( level.starting_player_count == 3 )
 	{
 		for ( i = 0; i < level.players.size; i++ )
@@ -1465,6 +1484,7 @@ replace_place_ball_think( t_place_ball, s_lion_spot )
 			}
 		}
 	}
+	//MODIFIED END
 }
 
 //[Maxis] Solo/3p: ball can be placed on an active tramplesteam without needing a tramplesteam on opposite spot. In 3p only if a ball is already flying.
@@ -1474,15 +1494,20 @@ replace_pts_should_player_create_trigs( player )
 
 	foreach ( s_lion_spot in a_lion_spots )
 	{
+		//MODIFIED: solo, or 3 players once a ball flies: no springpad needed on the opposite spot.
 		if ( isdefined( s_lion_spot.springpad ) && ( isdefined( s_lion_spot.springpad_buddy.springpad ) || ( ( level.starting_player_count == 1 || ( level.starting_player_count == 3 && flag( "pts_2_generator_1_started" ) ) ) ) ) )
 			replace_pts_putdown_trigs_create_for_spot( s_lion_spot, player );
+		//MODIFIED END
 	}
 }
 
 //[Maxis] Solo/3p: allow ball placement on tramplesteam without a receiving spot having a tramplesteam
 replace_pts_should_springpad_create_trigs( s_lion_spot )
 {
+	//MODIFIED: solo, or 3 players once a ball flies: no springpad needed on the opposite spot.
+	//Vanilla: if ( isdefined( s_lion_spot.springpad ) && isdefined( s_lion_spot.springpad_buddy.springpad ) )
 	if ( isdefined( s_lion_spot.springpad ) && isdefined( s_lion_spot.springpad_buddy ) && ( isdefined( s_lion_spot.springpad_buddy.springpad ) || ( level.starting_player_count == 1 || ( level.starting_player_count == 3 && flag( "pts_2_generator_1_started" ) ) ) ) )
+	//MODIFIED END
 	{
 		a_players = getplayers();
 
@@ -1490,10 +1515,12 @@ replace_pts_should_springpad_create_trigs( s_lion_spot )
 		{
 			if ( isdefined( player.zm_sq_has_ball ) && player.zm_sq_has_ball )
 			{
+				//MODIFIED: the buddy spot gets a trigger only if it has a springpad.
 				replace_pts_putdown_trigs_create_for_spot( s_lion_spot, player );
 
 				if ( isdefined( s_lion_spot.springpad_buddy.springpad ) )
 					replace_pts_putdown_trigs_create_for_spot( s_lion_spot.springpad_buddy, player );
+				//MODIFIED END
 			}
 		}
 	}
@@ -1502,8 +1529,11 @@ replace_pts_should_springpad_create_trigs( s_lion_spot )
 //[Maxis] Picking up a ball lets you place a second ball on a tramplesteam set already flinging one
 replace_pts_putdown_trigs_create_for_spot( s_lion_spot, player )
 {
+	//MODIFIED: the ball check applies only with 4 players.
+	//Vanilla: if ( isdefined( s_lion_spot.which_ball ) || isdefined( s_lion_spot.springpad_buddy ) && isdefined( s_lion_spot.springpad_buddy.which_ball ) )
 	if ( level.starting_player_count >= 4  && ( isdefined( s_lion_spot.which_ball ) || isdefined( s_lion_spot.springpad_buddy ) && isdefined( s_lion_spot.springpad_buddy.which_ball ) ) )
 		return;
+	//MODIFIED END
 
     t_place_ball = [[getfunction("maps/mp/zm_highrise_sq_pts", "sq_pts_create_use_trigger")]]( s_lion_spot.origin, 16, 70, &"ZM_HIGHRISE_SQ_PUTDOWN_BALL" );
 	player clientclaimtrigger( t_place_ball );
@@ -1523,6 +1553,7 @@ replace_pts_putdown_trigs_create_for_spot( s_lion_spot, player )
 
 replace_are_all_players_in_time_bomb_volume( e_volume )
 {
+	//MODIFIED: every player in the game, not 4.
 	n_players_in_position = 0;
     a_players = get_players();
 	foreach ( player in a_players )
@@ -1531,6 +1562,7 @@ replace_are_all_players_in_time_bomb_volume( e_volume )
 	}
 
 	return n_players_in_position == a_players.size;;
+	//MODIFIED END
 }
 
 replace_sq_bp_set_current_bulb( str_tag )
@@ -1545,11 +1577,13 @@ replace_sq_bp_set_current_bulb( str_tag )
     level.m_sq_bp_active_light = [[getfunction("maps/mp/zm_buried_sq_ip", "sq_bp_light_on")]]( str_tag, "yellow" );
 	level.str_sq_bp_active_light = str_tag;
 
-	if ( level.starting_player_count > 2 )  //No timelimit for 1p/2p
+	//MODIFIED: no time limit for 1 or 2 players.
+	if ( level.starting_player_count > 2 )
 	{
 		wait 10;
 		level notify( "sq_bp_timeout" );
 	}
+	//MODIFIED END
 }
 
 replace_ctw_max_wisp_enery_watch()
@@ -1557,8 +1591,10 @@ replace_ctw_max_wisp_enery_watch()
     self endon( "death" );
     while ( true )
     {
+        //MODIFIED: under 3 players the wisp keeps full energy.
         if( level.starting_player_count < 3)
             self.n_sq_energy = self.n_sq_max_energy;
+        //MODIFIED END
 
         if ( self.n_sq_energy <= 0 )
             flag_set( "sq_wisp_failed" );
@@ -1572,17 +1608,21 @@ replace_ows_target_delete_timer()
 	self endon( "death" );
 	wait 4;
 	self notify( "ows_target_timeout" );
+	//MODIFIED: the step fails once the allowed misses are used up.
 	level.misses_remaining--;
 
 	if ( level.misses_remaining < 0 )
 		flag_set( "sq_ows_target_missed" );
+	//MODIFIED END
 }
 
 replace_ows_targets_start()
 {
 	n_cur_second = 0;
 	flag_clear( "sq_ows_target_missed" );
+	//MODIFIED: misses allowed for this run of the targets.
 	level.misses_remaining = sharpshooter_allowed_misses();
+	//MODIFIED END
     level thread[[getfunction("maps/mp/zm_buried_sq_ows", "sndsidequestowsmusic")]]();
 	a_sign_spots = getstructarray( "otw_target_spot", "script_noteworthy" );
 
@@ -1696,7 +1736,10 @@ replace_sq_metagame()
 		}
 	}
 
-	if ( level.n_metagame_machine_lights_on == player_count * 3 ) //Any player count
+	//MODIFIED: 3 lights per player in the game, not 12.
+	//Vanilla: if ( level.n_metagame_machine_lights_on == 12 )
+	if ( level.n_metagame_machine_lights_on == player_count * 3 )
+	//MODIFIED END
 	{
 		if ( is_blue_on && is_orange_on )
 			return;
@@ -1777,7 +1820,10 @@ clamped_player_can_see_me( player )
     else
         anglefromcenter = acos( forwarddotbanzai );
 
+    //MODIFIED: FOV clamped to 65-90.
+    //Vanilla: playerfov = getdvarfloat( #"cg_fov" )
     playerfov = max(65.0, min(90.0, getdvarfloat( #"cg_fov" )));
+    //MODIFIED END
     banzaivsplayerfovbuffer = getdvarfloat( #"g_banzai_player_fov_buffer" );
 
     if ( banzaivsplayerfovbuffer <= 0 )
@@ -1798,7 +1844,10 @@ ai_faller_in_player_fov( player )
     playertobanzaiunitvec = vectornormalize( playertobanzaivec );
     forwarddotbanzai = vectordot( playerunitforwardvec, playertobanzaiunitvec );
     anglefromcenter = acos( forwarddotbanzai );
+    //MODIFIED: FOV clamped to 65-90.
+    //Vanilla: playerfov = getdvarfloat( #"cg_fov" )
     playerfov = max(65.0, min(90.0, getdvarfloat( #"cg_fov" )));
+    //MODIFIED END
     banzaivsplayerfovbuffer = getdvarfloat( #"g_banzai_player_fov_buffer" );
 
     if ( banzaivsplayerfovbuffer <= 0 )
