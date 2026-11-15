@@ -1377,7 +1377,7 @@ write_stats()
 
 run_anticheat()
 {
-    wait 0.10; // make sure dvar cheat hud element is alive
+    wait 0.10;
     if(getDvarInt("EE_anticheat"))
     {
         level.B2EE_RESTRICTED_DVARS = [];
@@ -1393,12 +1393,10 @@ run_anticheat()
         add_restricted_dvar_value( "cg_drawIdentifier", 1 );
         add_restricted_dvar_value( "cg_flashScriptHashes", 1 );
         add_restricted_dvar_value( "cg_fovmin", 10 );
-        //add_restricted_dvar_value( "cg_fovScale", 1 );
         add_restricted_dvar_value( "cg_weaponCycleDelay", 0 );
         add_restricted_dvar_value( "cl_fix_25day_blackscreen", 0 );
         add_restricted_dvar_value( "g_fix_entity_leaks", 0 );
         add_restricted_dvar_value( "g_speed", 190 );
-        add_restricted_dvar_value( "g_zm_fix_damage_overflow", 0 );
         add_restricted_dvar_value( "player_backSpeedScale", 0.7 );
         add_restricted_dvar_value( "player_sprintunlimited", 0 );
         add_restricted_dvar_value( "player_strafeSpeedScale", 0.8 );
@@ -1428,7 +1426,7 @@ dvar_monitor()
     cheat_hud.sort = HUD_SORT;
     cheat_hud.alignx = "center";
     cheat_hud.aligny = "top";
-    cheat_hud.horzalign = "center"; // user_left respects aspect ratio
+    cheat_hud.horzalign = "center";
     cheat_hud.vertalign = "top";
     cheat_hud.fontscale = 1.4;
     cheat_hud.hidewheninmenu = 0;
@@ -1453,18 +1451,6 @@ dvar_monitor()
     }   
 }
 
-start_dvar_monitor()
-{
-    if(self ishost())
-    {
-        // The level monitor covers the host; avoid duplicate client reports.
-        level.B2EE_DVAR_HOST_NAME = self.name;
-        return;
-    }
-
-    self thread player_dvar_monitor();
-}
-
 player_dvar_monitor()
 {
     self endon("disconnect");
@@ -1472,8 +1458,10 @@ player_dvar_monitor()
     foreach(dvar in whitelist)
     {
         if(isdefined(level.B2EE_RESTRICTED_DVARS[dvar]))
+        {
             self enableDvarChangedNotify(dvar);
             self getClientDvar(dvar);
+        }
     }
 
     while(true)
@@ -1496,9 +1484,16 @@ level_dvar_monitor(host_name)
 {
     while(true)
     {
-        level waittill("dvar_changed", dvar, new, old);
-        report_dvar_violation(host_name, dvar, new);
+        level waittill("dvar_changed", dvar);
+        level thread report_live_dvar(host_name, dvar);
     }
+}
+
+// Judge the value the dvar ends up with, a restart can send a notify that never sticks
+report_live_dvar(host_name, dvar)
+{
+    waittillframeend;
+    report_dvar_violation(host_name, dvar, getdvar(dvar));
 }
 
 report_dvar_violation(source_name, dvar, new)
@@ -1526,8 +1521,6 @@ report_dvar_violation(source_name, dvar, new)
             return;
         value = toupper(new);
     }
-    else
-        return;
 
     // No waits: each listener appends directly to the same HUD without a notify queue.
     level.B2EE_CHEAT_STRING = level.B2EE_CHEAT_STRING + "\n" + source_name + ": " + toupper(dvar) + " " + value;
@@ -1539,7 +1532,6 @@ add_restricted_dvar_value( dvar_in, value )
 {
     dvar = tolower(dvar_in);
     level.B2EE_RESTRICTED_DVARS[dvar] = spawnStruct();
-    level.B2EE_RESTRICTED_DVARS[dvar].string = dvar;
     level.B2EE_RESTRICTED_DVARS[dvar].type = "value";
     level.B2EE_RESTRICTED_DVARS[dvar].value = value;
     setdvar(dvar, value);
@@ -1550,7 +1542,6 @@ add_restricted_dvar_range( dvar_in, min, max, normal)
 {
     dvar = tolower(dvar_in);
     level.B2EE_RESTRICTED_DVARS[dvar] = spawnStruct();
-    level.B2EE_RESTRICTED_DVARS[dvar].string = dvar;
     level.B2EE_RESTRICTED_DVARS[dvar].type = "range";
     level.B2EE_RESTRICTED_DVARS[dvar].min = min;
     level.B2EE_RESTRICTED_DVARS[dvar].max = max;
@@ -1566,7 +1557,6 @@ add_restricted_dvar_string( dvar_in, string )
 {
     dvar = tolower(dvar_in);
     level.B2EE_RESTRICTED_DVARS[dvar] = spawnStruct();
-    level.B2EE_RESTRICTED_DVARS[dvar].string = dvar;
     level.B2EE_RESTRICTED_DVARS[dvar].type = "string";
     level.B2EE_RESTRICTED_DVARS[dvar].value = string;
     setdvar(dvar, string);
