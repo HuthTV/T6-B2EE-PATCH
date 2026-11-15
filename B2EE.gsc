@@ -79,6 +79,7 @@ init()
     thread setup_splits_and_labels();
     thread game_over_wait();
     thread fov_clamp();
+    if(IS_VICTIS) thread ee_side_reset();
 
     if(level.B2EE_STATS_ACTIVE && !level.B2EE_SUPER_PAUSED) thread stats_tracking();
     thread post_init();
@@ -129,8 +130,12 @@ setup_start_data()
     level.timing_offset = 0;
     level.non_first_super_map = false;
     flag_wait("initial_players_connected");
-    if(IS_VICTIS && level.B2EE_SUPER_TIMING) iprintln("Super EE timing ^2enabled");
-    if(level.B2EE_SUPER_TIMING && IS_TRANZIT && IS_SOLO && getdvarint("EE_madeup") && int(level.B2EE_CFG["super_2emp"])) iprintln("Super TranZit 2 EMPs ^2enabled");
+    if(IS_VICTIS && level.B2EE_SUPER_TIMING)
+    {
+        super_txt = "Super EE timing ^2enabled";
+        if(IS_TRANZIT && IS_SOLO && getdvarint("EE_madeup") && int(level.B2EE_CFG["super_2emp"])) super_txt += "^7, 2 EMPs ^2enabled";
+        iprintln(super_txt);
+    }
     level.non_first_super_map = level.B2EE_SUPER_TIMING && (IS_DIE_RISE || IS_BURIED) && fs_testfile(SUPER_TIME_FILE);
 
     if(level.non_first_super_map)
@@ -1873,6 +1878,17 @@ navcard_set()
             }
         }
     }
+}
+
+/* ============================================ EE SIDE RESET ============================================= */
+
+// Unblock both sides on this map, other maps stay for Mined Games
+ee_side_reset()
+{
+    flag_wait("initial_players_connected");
+    stat = "sq_" + getsubstr(level.script, 3) + "_last_completed";
+    foreach(player in get_players())
+        player maps\mp\zombies\_zm_stats::set_global_stat(stat, 0);
 }
 
 /* The madeup overrides below are an independent implementation that emulates the behavior of the scripts at
