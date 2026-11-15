@@ -1,3 +1,4 @@
+/* Const macros */
 #define B2EE_VER "1.0-dev" //"1.0" only in the release commit
 #define CFG_FILE "B2EE/B2EE.cfg"
 #define SPEED_CFG_PREFIX "hud_speed_"
@@ -5,7 +6,6 @@
 #define COLOR_USAGE "Usage: ^3color <slot> <r> <g> <b> [a]^7 (0-255), ^3color <slot> #rrggbb[aa]^7, ^3color <slot> reset^7, ^3color reset^7, ^3color map"
 #define DIGITS "0123456789"
 #define HEX_DIGITS "0123456789abcdef"
-#define TIMER_FILE "B2EE/B2EE.dat"
 #define SUPER_TIME_FILE "B2EE/B2EE_super.dat"
 #define STATS_FILE "B2EE/B2EE.stats"
 #define GIT_LINK "github.com/B2ORG/T6-B2EE-PATCH"
@@ -19,8 +19,6 @@
 #define COL_WHITE "^7"
 #define COL_VARIABLE "^8"
 #define COL_GREY "^9"
-#define SOLO_NETWORK_FRAME 100
-#define COOP_NETWORK_FRAME 50
 #define SUPER_Y_INCREMENT 305
 #define SUPER_EMP_LIGHTS 2 //lamp posts the Richtofen EMP step needs in Super mode (vanilla 4)
 #define TIMER_Y_INCREMENT 16
@@ -36,10 +34,12 @@
 #define IS_ORIGINS (level.script == "zm_tomb")
 #define IS_TRANZIT (level.script == "zm_transit")
 #define IS_SOLO (level.players.size == 1)
+#define IS_VICTIS (IS_TRANZIT || IS_DIE_RISE || IS_BURIED)
+
+/* Function macros */
 #define COLOR_TXT(__txt, __color) __color + __txt + COL_WHITE
 #define FS_WRITE_CLOSE(path, data) owc_handle = fs_fopen(path, "write"); fs_write(owc_handle, data); fs_fclose(owc_handle)
 #define FS_READ_CLOSE(path, data) orc_handle = fs_fopen(path, "read"); data = fs_read(orc_handle); fs_fclose(orc_handle)
-#define IS_VICTIS (IS_TRANZIT || IS_DIE_RISE || IS_BURIED)
 
 #include maps\mp\_utility;
 #include maps\mp\zombies\_zm;
@@ -47,31 +47,21 @@
 #include maps\mp\gametypes_zm\_hud_util;
 #include common_scripts\utility;
 
+/*
+ ************************************************************************************************************
+ ********************************************** INITIALIZATION **********************************************
+ ************************************************************************************************************
+ Entry point: config, flags and dvars at load, player hooks, then the split loop
+*/
+
 init()
 {
     if(level.scr_zm_ui_gametype_group != "zclassic") return; //dont run on survival maps
-    if(isdefined(level.oprac_version) && (getDvar("o_menu_gamemode") != "fullgame")) return; //Don't run on oprac modes
-    init_default_config();
-    if(fs_testfile(CFG_FILE))
-        read_config();  //read cfg file if exists
-    else
-        write_config(); //create default cfg file
-    load_colors();
+    if(isdefined(level.practice_version)) return; //set by every practice tool
 
-    flag_init("timer_end");
-    flag_init("timer_start");
-    level.B2EE_HUD = int(level.B2EE_CFG["hud_timer"]);
-    level.B2EE_SPLIT_NUM = 0;
-    level.B2EE_Y_OFFSET = -34;
-    level.B2EE_Y_MAP_OFFSET["zm_prison"] = 16;
-    level.B2EE_Y_MAP_OFFSET["zm_tomb"] = 76;
-    level.B2EE_STATS_ACTIVE = int(level.B2EE_CFG["show_stats"]);
-    level.B2EE_SUPER_TIMING = int(level.B2EE_CFG["super_timing"]) && IS_VICTIS;
-    level.B2EE_SUPER_PAUSED = int(level.B2EE_CFG["super_timing"]) && !IS_VICTIS; //wrong map mid super run: leave run untouched
-    if(isdefined(level.B2EE_Y_MAP_OFFSET[level.script])) level.B2EE_Y_OFFSET = level.B2EE_Y_MAP_OFFSET[level.script];
-
-    set_dvar_if_unset("EE_madeup", 1);
-    set_dvar_if_unset("EE_anticheat", 1);
+    init_b2ee_config();
+    init_b2ee_flags();
+    init_b2ee_dvars();
 
     if(getDvarInt("EE_madeup"))
     {
@@ -86,11 +76,76 @@ init()
     thread on_player_connect();
     thread upgrade_dvars();
     thread setup_splits_and_labels();
-    thread handle_chat_commands();
     thread game_over_wait();
     thread fov_clamp();
 
     if(level.B2EE_STATS_ACTIVE && !level.B2EE_SUPER_PAUSED) thread stats_tracking();
+    thread post_init();
+    thread b2ee_main_loop();
+}
+
+post_init()
+{
+    flag_wait("initial_blackscreen_passed");
+
+    thread handle_chat_commands();
+}
+
+init_b2ee_config()
+{
+    init_default_config();
+    if(fs_testfile(CFG_FILE))
+        read_config();  //read cfg file if exists
+    else
+        write_config(); //create default cfg file
+    load_colors();
+
+    level.B2EE_HUD = int(level.B2EE_CFG["hud_timer"]);
+    level.B2EE_SPLIT_NUM = 0;
+    level.B2EE_Y_OFFSET = -34;
+    level.B2EE_Y_MAP_OFFSET["zm_prison"] = 16;
+    level.B2EE_Y_MAP_OFFSET["zm_tomb"] = 76;
+    level.B2EE_STATS_ACTIVE = int(level.B2EE_CFG["show_stats"]);
+    level.B2EE_SUPER_TIMING = int(level.B2EE_CFG["super_timing"]) && IS_VICTIS;
+    level.B2EE_SUPER_PAUSED = int(level.B2EE_CFG["super_timing"]) && !IS_VICTIS; //wrong map mid super run: leave run untouched
+    if(isdefined(level.B2EE_Y_MAP_OFFSET[level.script])) level.B2EE_Y_OFFSET = level.B2EE_Y_MAP_OFFSET[level.script];
+}
+
+init_b2ee_flags()
+{
+    flag_init("timer_end");
+    flag_init("timer_start");
+}
+
+init_b2ee_dvars()
+{
+    set_dvar_if_unset("EE_madeup", 1);
+    set_dvar_if_unset("EE_anticheat", 1);
+}
+
+setup_start_data()
+{
+    level.timing_offset = 0;
+    level.non_first_super_map = false;
+    flag_wait("initial_players_connected");
+    if(IS_VICTIS && level.B2EE_SUPER_TIMING) iprintln("Super EE timing ^2enabled");
+    level.non_first_super_map = level.B2EE_SUPER_TIMING && (IS_DIE_RISE || IS_BURIED) && fs_testfile(SUPER_TIME_FILE);
+
+    if(level.non_first_super_map)
+    {
+        //super timing, don't reset time
+        FS_READ_CLOSE(SUPER_TIME_FILE, time);
+        level.timing_offset = int(time);
+    }
+    else
+    {
+        //regular timing
+        if(IS_TRANZIT && level.B2EE_SUPER_TIMING && fs_testfile(SUPER_TIME_FILE)) fs_remove(SUPER_TIME_FILE);
+    }
+}
+
+b2ee_main_loop()
+{
     timer_start_wait();
     if(level.B2EE_SUPER_PAUSED) return;
     level.B2EE_SPLIT = [];
@@ -135,6 +190,13 @@ on_player_spawned()
     self thread welcome_prints();
 }
 
+/*
+ ************************************************************************************************************
+ ************************************************* WELCOME **************************************************
+ ************************************************************************************************************
+ The lines a player sees after spawning: version, session, connection and graphic content
+*/
+
 welcome_prints()
 {
     self endon("disconnect");
@@ -178,223 +240,77 @@ get_graphic_content_as_txt()
     return COLOR_TXT("UNRESTRICTED GC", COL_GREEN);
 }
 
-super_timer()
-{
-    self.label_hud = newhudelem();
-    self.label_hud draw_split_element(TIMER_X_OFFSET, SUPER_Y_INCREMENT, "split");
-    self.label_hud setTextUnlimited("Total");
-    self.timer = newhudelem();
-    self.timer draw_split_element(label_time_x("Total"), SUPER_Y_INCREMENT, "time");
+/*
+ ************************************************************************************************************
+ ************************************************** CONFIG **************************************************
+ ************************************************************************************************************
+ B2EE.cfg: defaults, reading and writing settings
+*/
 
-    flag_wait("timer_start");
-    while(!flag("game_over"))
-    {
-        time = level.timing_offset + gettime() - level.B2EE_START_TIME;
-        if(isdefined(level.B2EE_FINAL_TIME)) time = level.B2EE_FINAL_TIME;
-        self.timer setTextUnlimited(game_time_string(time));
-        if(isdefined(level.B2EE_FINAL_TIME)) break;
-        wait 0.05;
-    }
-    if(IS_BURIED && isdefined(level.B2EE_FINAL_TIME)) self.timer set_hud_color("timedone");
+init_default_config()
+{
+    level.B2EE_CFG = [];
+    level.B2EE_CFG["hud_timer"]         = 1;
+    level.B2EE_CFG["show_stats"]        = 1;
+
+    level.B2EE_CFG["super_timing"]      = 0;
+
+    level.B2EE_CFG["color_per_map"]     = 0;
+    defaults = color_defaults();
+    foreach(slot in getarraykeys(defaults))
+        level.B2EE_CFG[COLOR_CFG_PREFIX + slot] = defaults[slot];
 }
 
-setup_start_data()
+read_config()
 {
-    level.timing_offset = 0;
-    level.non_first_super_map = false;
-    flag_wait("initial_players_connected");
-    if(IS_VICTIS && level.B2EE_SUPER_TIMING) iprintln("Super EE timing ^2enabled");
-    level.non_first_super_map = level.B2EE_SUPER_TIMING && (IS_DIE_RISE || IS_BURIED) && fs_testfile(SUPER_TIME_FILE);
+    config_handle = fs_fopen(CFG_FILE, "read");
+    settings = fs_read(config_handle);
 
-    if(level.non_first_super_map)
+    foreach(setting in strtok(settings, "\n"))
     {
-        //super timing, don't reset time
-        FS_READ_CLOSE(SUPER_TIME_FILE, time);
-        level.timing_offset = int(time);
+        split = strtok(setting, "=");
+        level.B2EE_CFG[split[0]] = split[1];
     }
-    else
-    {
-        //regular timing
-        if(IS_TRANZIT && level.B2EE_SUPER_TIMING && fs_testfile(SUPER_TIME_FILE)) fs_remove(SUPER_TIME_FILE);
-    }
+
+    fs_fclose(config_handle);
 }
 
-stats_tracking()
-{
-    //permanent stats
-    init_stats();
-    if(fs_testfile(STATS_FILE))
-        read_stats();
-    else
-        write_stats();
-    flag_wait("initial_players_connected");
-
-    //session stats
-    mode = level.script + "_";
-    if(level.B2EE_SUPER_TIMING == 1) mode = "super_";
-    restarts_string = mode + level.players.size + "p_restarts";
-    completions_string = mode + level.players.size + "p_completions";
-    set_dvar_if_unset(restarts_string, 0);
-    set_dvar_if_unset(completions_string, 0);
-
-    //dont track mid run super maps
-    if( !level.B2EE_SUPER_TIMING || IS_TRANZIT || !IS_VICTIS)
-    {
-        flag_wait("timer_start");
-        level.B2EE_STATS[restarts_string] = int(level.B2EE_STATS[restarts_string]) + 1;
-        setdvar(restarts_string, getdvarint(restarts_string) + 1);
-        write_stats();
-        wait 1; //wait for welcome message to fade
-        iprintln("[Restarts] Total: " + level.B2EE_STATS[restarts_string] + " Session: " + getdvarint(restarts_string) + "\n[Completions] Total: " + level.B2EE_STATS[completions_string] + " Session: " + getdvarint(completions_string));
-    }
-
-    //track completions
-    flag_wait("timer_end");
-    if(level.B2EE_SUPER_TIMING && (IS_TRANZIT || IS_DIE_RISE)) return;
-    level.B2EE_STATS[completions_string] = int(level.B2EE_STATS[completions_string]) + 1;
-    setdvar(completions_string, getdvarint(completions_string) + 1);
-    write_stats();
-}
-
-read_stats()
-{
-    stats_handle = fs_fopen(STATS_FILE, "read");
-    stats = fs_read(stats_handle);
-    tokens = strtok(stats, "\n");
-
-    foreach(stat in tokens)
-    {
-        split = strtok(stat, "=");
-        level.B2EE_STATS[split[0]] = split[1];
-    }
-
-    fs_fclose(stats_handle);
-}
-
-write_stats()
+write_config()
 {
     data = "";
-    foreach(stat in getarraykeys(level.B2EE_STATS))
-        data += stat + "=" + level.B2EE_STATS[stat] + "\n";
 
-    fs_remove(STATS_FILE);
-    FS_WRITE_CLOSE(STATS_FILE, data);
-}
-
-init_stats()
-{
-    level.B2EE_STATS = [];
-
-    foreach(map in array("zm_transit_", "zm_highrise_", "zm_prison_", "zm_buried_", "zm_tomb_", "super_"))
+    foreach(setting in getarraykeys(level.B2EE_CFG))
     {
-        for(i = 4; i > 0; i--)
-        {
-            level.B2EE_STATS[map + i + "p_completions"] = 0;
-            level.B2EE_STATS[map + i + "p_restarts"] = 0;
-        }
-    }
-}
-
-process_split()
-{
-    self.split_index = level.B2EE_SPLIT_NUM;
-    if(level.B2EE_SPLIT_LIST[self.split_index] == "branch") level waittill("b2ee_side_set");
-    self.split_id = level.B2EE_SPLIT_LIST[self.split_index];
-
-    if(level.B2EE_HUD)
-    {
-        self.split_label = level.B2EE_LABELS[self.split_id];
-        self draw_client_split(self.split_index);
+        data += setting + "=" + level.B2EE_CFG[setting] + "\n";
     }
 
-    self thread split_refresh();
-    wait_for_split(self.split_id);
-
-    // capture once on completion, authoritative time
-    self.completed_time = gettime() - level.B2EE_START_TIME;
-    if(self.split_id == "jetgun_power_off") self.split_label = tranzit_side_label();
-    level.B2EE_SPLIT_NUM++;
-    time = self.completed_time + level.timing_offset;
-    if(level.B2EE_SPLIT_NUM == level.B2EE_SPLIT_LIST.size) level.B2EE_FINAL_TIME = time;
-    if(level.B2EE_HUD)
-    {
-        self.label_hud setTextUnlimited(self.split_label); //Tranzit branch renames its split
-        self.timer.x = label_time_x(self.split_label);
-        self update_split_hud(self.completed_time);
-        self.label_hud set_hud_color("splitdone");
-        self.timer set_hud_color("timedone");
-    }
+    fs_remove(CFG_FILE);
+    FS_WRITE_CLOSE(CFG_FILE, data);
 }
 
-split_refresh()
+toggle_cfg_setting(key)
 {
-    while(!flag("game_over"))
-    {
-        // Split event owns final time
-        if(isdefined(self.completed_time)) break;
-        time = gettime() - level.B2EE_START_TIME;
-
-        if(level.B2EE_HUD) self update_split_hud(time);
-
-        wait 0.05;
-    }
+    new_val = !int(level.B2EE_CFG[key]);
+    level.B2EE_CFG[key] = new_val;
+    write_config();
+    return new_val;
 }
 
-update_split_hud( time )
+write_cfg_setting(setting, key)
 {
-    self.timer setTextUnlimited(game_time_string(time));
+    level.B2EE_CFG[setting] = key;
+    write_config();
 }
 
-// Name and time are separate elements so each keeps its own color
-draw_client_split( index )
-{
-    y = level.B2EE_Y_OFFSET + (index * TIMER_Y_INCREMENT);
-    self.label_hud = newhudelem();
-    self.label_hud draw_split_element(TIMER_X_OFFSET, y, "split");
-    self.label_hud settext(self.split_label);
-    self.timer = newhudelem();
-    self.timer draw_split_element(label_time_x(self.split_label), y, "time");
-}
-
-draw_split_element( x, y, color_slot )
-{
-    self.foreground = 1; // drawn in the top pass, over end_game's foreground black background (_zm.gsc player_intermission, sort 100)
-    self.sort = HUD_SORT;
-    self.alignx = "left";
-    self.aligny = "top";
-    self.horzalign = "user_left"; // user_left respects aspect ratio
-    self.vertalign = "top";
-    self.x = x;
-    self.y = y;
-    self.fontscale = TIMER_FONT_SCALE;
-    self.hidewheninmenu = 0;
-    self set_hud_color(color_slot);
-}
-
-// Places the time right after its label, using the font's letter widths
-label_time_x(label)
-{
-    if(!isdefined(level.B2EE_GLYPH_DX))
-    {
-        level.B2EE_GLYPH_DX = [];
-        dx = strtok(GLYPH_DX, ",");
-        for(i = 0; i < dx.size; i++)
-            level.B2EE_GLYPH_DX[getsubstr(GLYPH_CHARS, i, i + 1)] = int(dx[i]);
-    }
-
-    width = 0;
-    for(i = 0; i < label.size; i++)
-    {
-        glyph = level.B2EE_GLYPH_DX[label[i]];
-        if(!isdefined(glyph)) glyph = 17;
-        width += glyph;
-    }
-    return TIMER_X_OFFSET + (width * TIMER_FONT_SCALE * 12 / 48) + TIMER_LABEL_GAP;
-}
+/*
+ ************************************************************************************************************
+ ********************************************** CHAT COMMANDS ***********************************************
+ ************************************************************************************************************
+ The command registry and one callback per chat command
+*/
 
 handle_chat_commands()
 {
-    flag_wait("initial_blackscreen_passed");
     init_chat_commands();
     while(true)
     {
@@ -605,90 +521,99 @@ chat_restart(args)
     map_restart();
 }
 
-toggle_cfg_setting(key)
+/*
+ ************************************************************************************************************
+ ************************************************** SPLITS **************************************************
+ ************************************************************************************************************
+ Timer start, split lists and labels, branch sides and what each split waits for
+*/
+
+setup_splits_and_labels()
 {
-    new_val = !int(level.B2EE_CFG[key]);
-    level.B2EE_CFG[key] = new_val;
-    write_config();
-    return new_val;
-}
+    flag_wait("initial_players_connected");
 
-write_cfg_setting(setting, key)
-{
-    level.B2EE_CFG[setting] = key;
-    write_config();
-}
+    // ====== Split Name Labels ======
 
-// Off only when this player's cfg key says so
-speedometer_enabled()
-{
-    key = SPEED_CFG_PREFIX + self.name;
-    return !isdefined(level.B2EE_CFG[key]) || int(level.B2EE_CFG[key]);
-}
+    // Tranzit
+    level.B2EE_LABELS["jetgun_power_off"] = "Jetgun/Power off";
+    level.B2EE_LABELS["turbines"] = "Turbines";
+    level.B2EE_LABELS["tower"] = "Tower";
+    level.B2EE_LABELS["EMP"] = "Lights";
 
-speedometer()
-{
-    self endon("disconnect");
-    self endon("kill_speedometer");
-    flag_wait("timer_start");
+    // Die Rise
+    level.B2EE_LABELS["highrise_symbols"] = "Symbols";
+    level.B2EE_LABELS["highrise_perks"] = "High Maintenance";
 
-    self.speedometer = createfontstring("default" , 1.4);
-    self.speedometer.alpha = 0.8;
-    self.speedometer.hidewheninmenu = 1;
-    self.speedometer setpoint("CENTER", "CENTER", 0, 190);
+    // Mob of the Dead
+    level.B2EE_LABELS["dryer"] = "Dryer";
+    level.B2EE_LABELS["gondola_1"] = "Gondola I";
+    level.B2EE_LABELS["gondola_2"] = "Gondola II";
+    level.B2EE_LABELS["gondola_3"] = "Gondola III";
+    level.B2EE_LABELS["plane_1"] = "Plane I";
+    level.B2EE_LABELS["plane_2"] = "Plane II";
+    level.B2EE_LABELS["plane_3"] = "Plane III";
+    level.B2EE_LABELS["codes"] = "Codes";
+    level.B2EE_LABELS["headphones"] = "Headphones";
+    level.B2EE_LABELS["fight"] = "Showdown";
 
-    while (true)
+    // Buried
+    level.B2EE_LABELS["boxhit"] = "Boxhit";
+    level.B2EE_LABELS["ghosts"] = "Ghosts";
+    level.B2EE_LABELS["cipher"] = "Cipher";
+    level.B2EE_LABELS["time_travel"] = "Time Travel";
+    level.B2EE_LABELS["bells"] = "Bells";
+    level.B2EE_LABELS["levers"] = "Levers";
+    level.B2EE_LABELS["sharpshooter"] = "Sharpshooter";
+    level.B2EE_LABELS["mined_games"] = "Mined Games";
+
+    // Origins
+    level.B2EE_LABELS["NML"] = "NML";
+    level.B2EE_LABELS["boxes"] = "Boxes";
+    level.B2EE_LABELS["staff_1"] = "Staff I";
+    level.B2EE_LABELS["staff_2"] = "Staff II";
+    level.B2EE_LABELS["staff_3"] = "Staff III";
+    level.B2EE_LABELS["staff_4"] = "Staff IV";
+    level.B2EE_LABELS["AFD"] = "AFD";
+    level.B2EE_LABELS["rain_fire"] = "Rain Fire";
+    level.B2EE_LABELS["freedom"] = "Freedom";
+
+    // ====== Split Lists ======
+
+    splits = [];
+    splits["zm_transit"] = strtok("jetgun_power_off|branch", "|");
+    splits["zm_highrise"] = strtok("highrise_symbols|highrise_perks", "|");
+
+    if(IS_SOLO)
     {
-        self set_speedometer_color();
-        wait 0.05;
-    }
-}
-
-set_speedometer_color()
-{
-    velocity = int(length(self getvelocity() * (1, 1, 0))); //ignore vertical velocity
-    self.speedometer setValue(velocity);
-
-    if(isdefined( self.afterlife ) && self.afterlife )
-    {
-        self.speedometer.color = (0.6, 1.0, 1.0);      //pale cyan
-        self.speedometer.glowcolor = (0.3, 0.8, 1.0);  //cyan glow
-        return;
-    }
-
-    //Speed range for color gradient
-    if(self hasperk("specialty_longersprint"))
-    {
-        min_speed = 310.0;
-        max_speed = 390.0;
+        splits["zm_prison"] = strtok("dryer|gondola_1|plane_1|gondola_2|plane_2|gondola_3|plane_3|codes|headphones", "|");
+        splits["zm_buried"] = strtok("boxhit|ghosts|cipher|time_travel|branch|sharpshooter", "|");
+        splits["zm_tomb"] = strtok("NML|boxes|staff_1|staff_2|staff_3|staff_4|AFD|rain_fire|freedom", "|");
     }
     else
     {
-        min_speed = 260.0;
-        max_speed = 350.0;
+        splits["zm_prison"] = strtok("plane_1|plane_2|plane_3|codes|fight", "|");
+        splits["zm_buried"] = strtok("cipher|time_travel|branch|sharpshooter", "|");
+        splits["zm_tomb"] = strtok("boxes|AFD|freedom", "|");
     }
 
-    //clamp value 0-1
-    ratio = (velocity - min_speed) / (max_speed - min_speed);
-    ratio = max(0, min(1, ratio));
+    if(level.B2EE_SUPER_TIMING)
+    {
+        splits["zm_buried"][splits["zm_buried"].size] = "mined_games";
+    }
 
-    //low -> mid -> high color slots, glow 0.7 x the color
-    if (ratio < 0.5)
-    {
-        from = "speedlow";
-        to = "speedmid";
-        rt = ratio / 0.5;
-    }
-    else
-    {
-        from = "speedmid";
-        to = "speedhigh";
-        rt = (ratio - 0.5) / 0.5;
-    }
-    color = color_vector(from) + (color_vector(to) - color_vector(from)) * rt;
-    self.speedometer.color = color;
-    self.speedometer.glowcolor = color * 0.7;
-    self.speedometer.alpha = color_alpha(from) + (color_alpha(to) - color_alpha(from)) * rt;
+    level.B2EE_SPLIT_LIST = splits[level.script];
+
+    // ====== Branch Splits (replace "branch" once the side is known) ======
+
+    level.B2EE_BRANCH_SPLITS = [];
+    level.B2EE_BRANCH_SPLITS["zm_transit"] = [];
+    level.B2EE_BRANCH_SPLITS["zm_buried"] = [];
+    level.B2EE_BRANCH_SPLITS["zm_transit"]["richtofen"] = array("tower", "EMP");
+    level.B2EE_BRANCH_SPLITS["zm_transit"]["maxis"] = array("turbines");
+    level.B2EE_BRANCH_SPLITS["zm_buried"]["richtofen"] = array("levers");
+    level.B2EE_BRANCH_SPLITS["zm_buried"]["maxis"] = array("bells");
+
+    if(IS_BURIED) level thread buried_side_watch();
 }
 
 timer_start_wait()
@@ -709,14 +634,8 @@ game_start_check()
     }
 }
 
-// Mob starts in afterlife: afterlife_fake_death freezes the player, and
-// afterlife_laststand calls freezecontrols(0) exactly 1.5 s after it sends
-// "player_fake_corpse_created" (afterlife_fake_revive waits 1, then 0.5). The
-// timer starts on that frame, unless the end of the black screen
-// (game_start_check, which also unfreezes) came first.
-// Co-op: give_afterlife starts every player's afterlife in the same frame, so
-// all are unfrozen together; one listener per player, the first to fire starts
-// the timer (a player who is mid-jump is frozen, and freed, after landing).
+// Afterlife unfreeze: freezecontrols(0) lands 1.5 s after "player_fake_corpse_created" (afterlife_laststand).
+// First player to fire starts the timer, unless game_start_check did.
 mob_start_check()
 {
     flag_wait("initial_players_connected");
@@ -735,6 +654,47 @@ mob_afterlife_unfreeze_wait()
     {
         level.B2EE_START_TIME = gettime();
         flag_set("timer_start");
+    }
+}
+
+process_split()
+{
+    self.split_index = level.B2EE_SPLIT_NUM;
+    if(level.B2EE_SPLIT_LIST[self.split_index] == "branch") level waittill("b2ee_side_set");
+    self.split_id = level.B2EE_SPLIT_LIST[self.split_index];
+
+    if(level.B2EE_HUD)
+    {
+        self.split_label = level.B2EE_LABELS[self.split_id];
+        self draw_client_split(self.split_index);
+        self thread split_refresh();
+    }
+
+    wait_for_split(self.split_id);
+
+    // capture once on completion, authoritative time
+    self.completed_time = gettime() - level.B2EE_START_TIME;
+    if(self.split_id == "jetgun_power_off") self.split_label = tranzit_side_label();
+    level.B2EE_SPLIT_NUM++;
+    if(level.B2EE_SPLIT_NUM == level.B2EE_SPLIT_LIST.size) level.B2EE_FINAL_TIME = self.completed_time + level.timing_offset;
+    if(level.B2EE_HUD)
+    {
+        self.label_hud setTextUnlimited(self.split_label); //Tranzit branch renames its split
+        self.timer.x = label_time_x(self.split_label);
+        self update_split_hud(self.completed_time);
+        self.label_hud set_hud_color("splitdone");
+        self.timer set_hud_color("timedone");
+    }
+}
+
+split_refresh()
+{
+    while(!flag("game_over"))
+    {
+        // Split event owns final time
+        if(isdefined(self.completed_time)) break;
+        self update_split_hud(gettime() - level.B2EE_START_TIME);
+        wait 0.05;
     }
 }
 
@@ -765,14 +725,6 @@ buried_side_watch()
     flag_wait_any("sq_is_max_tower_built", "sq_is_ric_tower_built");
     if(flag("sq_is_max_tower_built")) set_side("maxis");
     else set_side("richtofen");
-}
-
-game_over_wait()
-{
-    flag_init("game_over");
-    level waittill("end_game");
-    wait 0.1; // dont conflict with origins/mob coop ending
-    flag_set("game_over");
 }
 
 wait_for_split(split)
@@ -942,441 +894,186 @@ poll_frame()
     waittillframeend;
 }
 
-run_anticheat()
+game_over_wait()
 {
-    wait 0.10; // make sure dvar cheat hud element is alive
-    if(getDvarInt("EE_anticheat"))
-    {
-        level.B2EE_RESTRICTED_DVARS = [];
-        flag_wait("initial_players_connected");
-
-        //Range dvars
-        add_restricted_dvar_range( "cg_fov", 65, 120, 90 );
-        add_restricted_dvar_range( "cg_fov_default", 65, 120, 90 );
-        add_restricted_dvar_range( "sv_clientFpsLimit", 20, 250, 90 );
-
-        //Value dvars
-        add_restricted_dvar_value( "bg_gravity", 800 );
-        add_restricted_dvar_value( "cg_drawIdentifier", 1 );
-        add_restricted_dvar_value( "cg_flashScriptHashes", 1 );
-        add_restricted_dvar_value( "cg_fovmin", 10 );
-        //add_restricted_dvar_value( "cg_fovScale", 1 );
-        add_restricted_dvar_value( "cg_weaponCycleDelay", 0 );
-        add_restricted_dvar_value( "cl_fix_25day_blackscreen", 0 );
-        add_restricted_dvar_value( "g_fix_entity_leaks", 0 );
-        add_restricted_dvar_value( "g_speed", 190 );
-        add_restricted_dvar_value( "g_zm_fix_damage_overflow", 0 );
-        add_restricted_dvar_value( "player_backSpeedScale", 0.7 );
-        add_restricted_dvar_value( "player_sprintunlimited", 0 );
-        add_restricted_dvar_value( "player_strafeSpeedScale", 0.8 );
-        add_restricted_dvar_value( "snd_debug", 0 );
-        add_restricted_dvar_value( "sv_cheats", 0 );
-
-        //String dvars
-        add_restricted_dvar_string( "snd_debug_alias_filter", "" );
-
-        level thread dvar_monitor();
-
-        flag_wait("timer_end");
-        cmdexec("flashScriptHashes");
-    }
-    else
-    {
-        setdvar("cg_flashScriptHashes", 0);
-        setdvar("cg_drawIdentifier", 0);
-        flag_wait("initial_blackscreen_passed");
-        iprintln("Anticheat - ^1Disabled");
-    }
+    flag_init("game_over");
+    level waittill("end_game");
+    wait 0.1; // dont conflict with origins/mob coop ending
+    flag_set("game_over");
 }
 
-dvar_monitor()
-{
-    cheat_hud = newhudelem();
-    cheat_hud.sort = 2000;
-    cheat_hud.alignx = "center";
-    cheat_hud.aligny = "top";
-    cheat_hud.horzalign = "center"; // user_left respects aspect ratio
-    cheat_hud.vertalign = "top";
-    cheat_hud.fontscale = 1.4;
-    cheat_hud.hidewheninmenu = 0;
-    cheat_hud.alpha = 0;
-    cheat_hud.color = (1, 0, 0);
-    cheat_hud.glowcolor = (1, 1, 1);
-    level.B2EE_CHEAT_HUD = cheat_hud;
-    level.B2EE_CHEAT_STRING = "ILLEGAL DVAR CHANGE";
-    cheat_hud setTextUnlimited(level.B2EE_CHEAT_STRING);
+/*
+ ************************************************************************************************************
+ *************************************************** HUD ****************************************************
+ ************************************************************************************************************
+ Split rows, the Super total row and the speedometer
+*/
 
-    foreach(player in getplayers())
+super_timer()
+{
+    self.label_hud = newhudelem();
+    self.label_hud draw_split_element(TIMER_X_OFFSET, SUPER_Y_INCREMENT, "split");
+    self.label_hud setTextUnlimited("Total");
+    self.timer = newhudelem();
+    self.timer draw_split_element(label_time_x("Total"), SUPER_Y_INCREMENT, "time");
+
+    flag_wait("timer_start");
+    while(!flag("game_over"))
     {
-        if(player ishost())
-        {
-            level thread level_dvar_monitor(player.name);
-        }
-        else
-        {
-            player thread client_dvar_initial_responses();
-            player thread player_dvar_monitor();
-        }
-    }   
+        time = level.timing_offset + gettime() - level.B2EE_START_TIME;
+        if(isdefined(level.B2EE_FINAL_TIME)) time = level.B2EE_FINAL_TIME;
+        self.timer setTextUnlimited(game_time_string(time));
+        if(isdefined(level.B2EE_FINAL_TIME)) break;
+        wait 0.05;
+    }
+    if(IS_BURIED && isdefined(level.B2EE_FINAL_TIME)) self.timer set_hud_color("timedone");
 }
 
-start_dvar_monitor()
+update_split_hud( time )
 {
-    if(self ishost())
+    self.timer setTextUnlimited(game_time_string(time));
+}
+
+// Name and time are separate elements so each keeps its own color
+draw_client_split( index )
+{
+    y = level.B2EE_Y_OFFSET + (index * TIMER_Y_INCREMENT);
+    self.label_hud = newhudelem();
+    self.label_hud draw_split_element(TIMER_X_OFFSET, y, "split");
+    self.label_hud settext(self.split_label);
+    self.timer = newhudelem();
+    self.timer draw_split_element(label_time_x(self.split_label), y, "time");
+}
+
+draw_split_element( x, y, color_slot )
+{
+    self.foreground = 1; // drawn in the top pass, over end_game's foreground black background (_zm.gsc player_intermission, sort 100)
+    self.sort = HUD_SORT;
+    self.alignx = "left";
+    self.aligny = "top";
+    self.horzalign = "user_left"; // user_left respects aspect ratio
+    self.vertalign = "top";
+    self.x = x;
+    self.y = y;
+    self.fontscale = TIMER_FONT_SCALE;
+    self.hidewheninmenu = 0;
+    self set_hud_color(color_slot);
+}
+
+// Places the time right after its label, using the font's letter widths
+label_time_x(label)
+{
+    if(!isdefined(level.B2EE_GLYPH_DX))
     {
-        // The level monitor covers the host; avoid duplicate client reports.
-        level.B2EE_DVAR_HOST_NAME = self.name;
-        return;
+        level.B2EE_GLYPH_DX = [];
+        dx = strtok(GLYPH_DX, ",");
+        for(i = 0; i < dx.size; i++)
+            level.B2EE_GLYPH_DX[getsubstr(GLYPH_CHARS, i, i + 1)] = int(dx[i]);
     }
 
-    self thread player_dvar_monitor();
+    width = 0;
+    for(i = 0; i < label.size; i++)
+    {
+        glyph = level.B2EE_GLYPH_DX[label[i]];
+        if(!isdefined(glyph)) glyph = 17;
+        width += glyph;
+    }
+    return TIMER_X_OFFSET + (width * TIMER_FONT_SCALE * 12 / 48) + TIMER_LABEL_GAP;
 }
 
-player_dvar_monitor()
+game_time_string(time)
+{
+    total_sec = int(time / 1000);
+    mn = int(total_sec / 60);   //minutes
+    se = int(total_sec % 60);   //seconds
+    ce = (time % 1000) / 10;    //centiseconds
+
+    time_string = "";
+    time_string += (mn > 9) ? int(mn)       : "0" + int(mn);
+    time_string += (se > 9) ? ":" + se      : ":0" + se;
+    time_string += (ce > 9) ? "." + int(ce) : ".0" + int(ce);
+
+    return time_string;
+}
+
+// Off only when this player's cfg key says so
+speedometer_enabled()
+{
+    key = SPEED_CFG_PREFIX + self.name;
+    return !isdefined(level.B2EE_CFG[key]) || int(level.B2EE_CFG[key]);
+}
+
+speedometer()
 {
     self endon("disconnect");
-    whitelist = strtok("sv_cheats|cg_fov|cg_fovscale|cg_fovmin|com_maxfps|cg_debuginfocorneroffset|cg_flashscripthashes|cg_drawidentifier|r_mode|loc_language|developer|developer_script", "|");
-    foreach(dvar in whitelist)
-    {
-        if(isdefined(level.B2EE_RESTRICTED_DVARS[dvar]))
-            self enableDvarChangedNotify(dvar);
-            self getClientDvar(dvar);
-    }
+    self endon("kill_speedometer");
+    flag_wait("timer_start");
 
-    while(true)
-    {
-        self waittill("dvar_changed", dvar, new, old);
-        report_dvar_violation(self.name, dvar, new);
-    }
-}
+    self.speedometer = createfontstring("default" , 1.4);
+    self.speedometer.alpha = 0.8;
+    self.speedometer.hidewheninmenu = 1;
+    self.speedometer setpoint("CENTER", "CENTER", 0, 190);
 
-client_dvar_initial_responses()
-{
-    while(!flag("initial_blackscreen_passed"))
+    while (true)
     {
-        self waittill("get_client_dvar_response", dvar, value);
-        report_dvar_violation(self.name, dvar, value);
+        self set_speedometer_color();
+        wait 0.05;
     }
 }
 
-level_dvar_monitor(host_name)
+set_speedometer_color()
 {
-    while(true)
-    {
-        level waittill("dvar_changed", dvar, new, old);
-        report_dvar_violation(host_name, dvar, new);
-    }
-}
+    velocity = int(length(self getvelocity() * (1, 1, 0))); //ignore vertical velocity
+    self.speedometer setValue(velocity);
 
-report_dvar_violation(source_name, dvar, new)
-{
-    dvar = tolower(dvar);
-    data = level.B2EE_RESTRICTED_DVARS[dvar];
-    if(!isdefined(data))
+    if(isdefined( self.afterlife ) && self.afterlife )
+    {
+        self.speedometer.color = (0.6, 1.0, 1.0);      //pale cyan
+        self.speedometer.glowcolor = (0.3, 0.8, 1.0);  //cyan glow
         return;
-
-    if(data.type == "value")
-    {
-        value = float(new);
-        if(value == data.value)
-            return;
-    }
-    else if(data.type == "range")
-    {
-        value = float(new);
-        if(value >= data.min && value <= data.max)
-            return;
-    }
-    else if(data.type == "string")
-    {
-        if(new == data.value)
-            return;
-        value = toupper(new);
-    }
-    else
-        return;
-
-    // No waits: each listener appends directly to the same HUD without a notify queue.
-    level.B2EE_CHEAT_STRING = level.B2EE_CHEAT_STRING + "\n" + source_name + ": " + toupper(dvar) + " " + value;
-    level.B2EE_CHEAT_HUD.alpha = 1;
-    level.B2EE_CHEAT_HUD setTextUnlimited(level.B2EE_CHEAT_STRING);
-}
-
-add_restricted_dvar_value( dvar_in, value )
-{
-    dvar = tolower(dvar_in);
-    level.B2EE_RESTRICTED_DVARS[dvar] = spawnStruct();
-    level.B2EE_RESTRICTED_DVARS[dvar].string = dvar;
-    level.B2EE_RESTRICTED_DVARS[dvar].type = "value";
-    level.B2EE_RESTRICTED_DVARS[dvar].value = value;
-    setdvar(dvar, value);
-    enableDvarChangedNotify(dvar);
-}
-
-add_restricted_dvar_range( dvar_in, min, max, normal)
-{
-    dvar = tolower(dvar_in);
-    level.B2EE_RESTRICTED_DVARS[dvar] = spawnStruct();
-    level.B2EE_RESTRICTED_DVARS[dvar].string = dvar;
-    level.B2EE_RESTRICTED_DVARS[dvar].type = "range";
-    level.B2EE_RESTRICTED_DVARS[dvar].min = min;
-    level.B2EE_RESTRICTED_DVARS[dvar].max = max;
-    val = getdvarfloat(dvar);
-    if(val < min || val > max)
-    {
-        setdvar(dvar, normal);
-    }
-    enableDvarChangedNotify(dvar);
-}
-
-add_restricted_dvar_string( dvar_in, string )
-{
-    dvar = tolower(dvar_in);
-    level.B2EE_RESTRICTED_DVARS[dvar] = spawnStruct();
-    level.B2EE_RESTRICTED_DVARS[dvar].string = dvar;
-    level.B2EE_RESTRICTED_DVARS[dvar].type = "string";
-    level.B2EE_RESTRICTED_DVARS[dvar].value = string;
-    setdvar(dvar, string);
-    enableDvarChangedNotify(dvar);
-}
-
-upgrade_dvars()
-{
-    if(!IS_VICTIS) return;
-    level.B2EE_upgrades = [];
-
-    foreach(upgrade in level.pers_upgrades)
-    {
-        foreach(stat_name in upgrade.stat_names)
-            level.B2EE_upgrades[level.B2EE_upgrades.size] = stat_name;
     }
 
-    set_dvar_if_unset("pers_insta_kill", 0);
-
-    foreach(pers_perk in  level.B2EE_upgrades)
-        set_dvar_if_unset(pers_perk, 1);
-}
-
-upgrades_bank()
-{
-    //Provide all upgrades for vitis maps. Only for tranzit during supers
-    if(!level.B2EE_SUPER_TIMING || IS_TRANZIT)
+    //Speed range for color gradient
+    if(self hasperk("specialty_longersprint"))
     {
-        foreach(upgrade in level.pers_upgrades)
-        {
-            for(i = 0; i < upgrade.stat_names.size; i++)
-            {
-                val = (getdvarint(upgrade.stat_names[i]) > 0) * upgrade.stat_desired_values[i];
-                self maps\mp\zombies\_zm_stats::set_client_stat(upgrade.stat_names[i], val);
-            }
-        }
-
-        self player_rig_fridge();
-    }
-    else if(IS_BURIED) //Provide flopper on super runs
-    {
-        self maps\mp\zombies\_zm_stats::set_client_stat("pers_flopper_counter", getdvarint("pers_flopper_counter"));
-    }
-
-    flag_wait("initial_blackscreen_passed");
-    self maps\mp\zombies\_zm_stats::set_map_stat("depositBox", int(level.bank_account_max), level.banking_map);
-    self.account_value = int(level.bank_account_max);
-}
-
-player_fridge_weapon()
-{
-    weapon = fridge_default();
-    map = level.B2EE_SUPER_TIMING ? "super" : level.script;
-    fridge_string = map + "_fridge_" + self.name;
-    if(isdefined(level.B2EE_CFG[fridge_string]))
-    {
-        cfg_weapon = level.B2EE_CFG[fridge_string];
-        if(fridge_validation_error(cfg_weapon) == "")
-        {
-            weapon = cfg_weapon;
-        }
-    }
-    return weapon;
-}
-
-player_rig_fridge()
-{
-    weapon = self player_fridge_weapon();
-    self maps\mp\zombies\_zm_stats::clear_stored_weapondata();
-
-    wpn = [];
-    wpn["clip"] = weaponclipsize(weapon);
-    wpn["stock"] = weaponmaxammo(weapon);
-
-    //Weapons not loaded on this map report 0 ammo, use recorded values instead
-    if(wpn["clip"] == 0 && wpn["stock"] == 0)
-    {
-        wpn["clip"] = fridge_recorded_ammo(weapon, "clip");
-        wpn["stock"] = fridge_recorded_ammo(weapon, "stock");
-    }
-
-    wpn["dw_name"] = weapondualwieldweaponname(weapon);
-    wpn["alt_name"] = weaponaltweaponname(weapon);
-    wpn["lh_clip"] = ( wpn["dw_name"] != "none" ) ? weaponclipsize(wpn["dw_name"]) : 0;
-
-    if ( wpn["alt_name"] != "none" )
-    {
-        wpn["alt_clip"] = weaponclipsize(wpn["alt_name"]);
-        wpn["alt_stock"] = weaponmaxammo(wpn["alt_name"]);
+        min_speed = 310.0;
+        max_speed = 390.0;
     }
     else
     {
-        wpn["alt_clip"] = 0;
-        wpn["alt_stock"] = 0;
+        min_speed = 260.0;
+        max_speed = 350.0;
     }
 
-    self setdstat("PlayerStatsByMap", "zm_transit", "weaponLocker", "name", weapon);
-    self setdstat("PlayerStatsByMap", "zm_transit", "weaponLocker", "clip", wpn["clip"]);
-    self setdstat("PlayerStatsByMap", "zm_transit", "weaponLocker", "stock", wpn["stock"]);
-    self setdstat("PlayerStatsByMap", "zm_transit", "weaponLocker", "alt_clip", wpn["alt_clip"]);
-    self setdstat("PlayerStatsByMap", "zm_transit", "weaponLocker", "alt_stock", wpn["alt_stock"]);
-    self setdstat("PlayerStatsByMap", "zm_transit", "weaponLocker", "lh_clip", wpn["lh_clip"]);
-}
+    //clamp value 0-1
+    ratio = (velocity - min_speed) / (max_speed - min_speed);
+    ratio = max(0, min(1, ratio));
 
-//Hardcoded ammo values for Die Rise/Buried fridge weapons TranZit does not load
-fridge_recorded_ammo(weapon, type)
-{
-    parts = strtok(weapon, "+");
-    switch(parts[0])
+    //low -> mid -> high color slots, glow 0.7 x the color
+    if (ratio < 0.5)
     {
-        case "svu_zm":              clip = 12;  stock = 96;  break;
-        case "svu_upgraded_zm":     clip = 12;  stock = 192; break;
-        case "pdw57_zm":            clip = 50;  stock = 200; break;
-        case "pdw57_upgraded_zm":   clip = 50;  stock = 350; break;
-        case "an94_zm":             clip = 30;  stock = 300; break;
-        case "an94_upgraded_zm":    clip = 50;  stock = 600; break;
-        case "lsat_zm":             clip = 100; stock = 400; break;
-        case "lsat_upgraded_zm":    clip = 100; stock = 600; break;
-        case "rnma_zm":             clip = 6;   stock = 84;  break;
-        case "rnma_upgraded_zm":    clip = 12;  stock = 96;  break;
-        default:                    clip = 0;   stock = 0;   break;
-    }
-
-    if(type == "clip") return clip;
-    return stock;
-}
-
-fridge_default()
-{
-    if(level.B2EE_SUPER_TIMING) return "svu_zm";
-    if(IS_TRANZIT) return "usrpg_upgraded_zm";
-    if(IS_DIE_RISE) return "svu_zm";
-    if(IS_BURIED)
-    {
-        if(IS_SOLO) return "tar21_upgraded_zm+mms";
-        return "mp5k_zm";
-    }
-    return "none";
-}
-
-fridge_validation_error(weapon)
-{
-    if(!IS_VICTIS) return "Fridge available on TranZit, Die Rise and Buried";
-
-    weapons = [];
-
-    no_attachments = array(
-        "judge_zm", "kard_zm", "fiveseven_zm", "beretta93r_zm",
-        "fivesevendw_zm", "fivesevendw_upgraded_zm",
-        "ak74u_zm", "mp5k_zm", "mp5k_upgraded_zm",
-        "870mcs_zm", "rottweil72_zm", "rottweil72_upgraded_zm",
-        "saiga12_zm", "srm1216_zm", "m14_zm", "m14_upgraded_zm",
-        "saritch_zm", "m16_zm", "m16_gl_upgraded_zm",
-        "tar21_zm", "galil_zm", "fnfal_zm", "dsr50_zm",
-        "barretm82_zm", "hamr_zm", "usrpg_zm", "usrpg_upgraded_zm",
-        "m32_zm", "m32_upgraded_zm", "python_zm", "python_upgraded_zm",
-        "qcw05_zm", "xm8_zm", "type95_zm", "rpd_zm", "rpd_upgraded_zm",
-        "pdw57_zm", "svu_zm", "an94_zm", "rnma_zm", "rnma_upgraded_zm",
-        "lsat_zm"
-    );
-
-    foreach(name in no_attachments)
-        weapons[name] = [];
-
-    weapons["judge_upgraded_zm"] = array("extbarrel", "dualclip_judge");
-    weapons["kard_upgraded_zm"] = array("extbarrel", "dualclip");
-    weapons["fiveseven_upgraded_zm"] = array("extbarrel", "dualclip");
-    weapons["beretta93r_upgraded_zm"] = array("extbarrel", "dualclip");
-    weapons["ak74u_upgraded_zm"] = array("reflex");
-    weapons["870mcs_upgraded_zm"] = array("reflex", "extbarrel");
-    weapons["saiga12_upgraded_zm"] = array("reflex", "extbarrel");
-    weapons["srm1216_upgraded_zm"] = array("reflex", "extbarrel");
-    weapons["saritch_upgraded_zm"] = array("dualoptic", "reflex", "rangefinder", "mms");
-    weapons["tar21_upgraded_zm"] = array("reflex", "longbreath", "rangefinder", "gl", "mms");
-    weapons["galil_upgraded_zm"] = array("reflex");
-    weapons["fnfal_upgraded_zm"] = array("reflex");
-    weapons["dsr50_upgraded_zm"] = array("vzoom", "is", "silencer");
-    weapons["barretm82_upgraded_zm"] = array("vzoom");
-    weapons["hamr_upgraded_zm"] = array("reflex", "grip", "acog");
-    weapons["qcw05_upgraded_zm"] = array("reflex", "grip", "dualclip", "sf");
-    weapons["xm8_upgraded_zm"] = array("reflex", "longbreath", "rangefinder", "gl", "mms");
-    weapons["type95_upgraded_zm"] = array("reflex", "longbreath", "rangefinder", "gl", "mms");
-    weapons["pdw57_upgraded_zm"] = array("reflex", "rangefinder", "mms");
-    weapons["svu_upgraded_zm"] = array("vzoom");
-    weapons["an94_upgraded_zm"] = array("reflex", "grip", "rangefinder", "mms");
-    weapons["lsat_upgraded_zm"] = array("rangefinder", "reflex", "grip", "acog");
-
-    has_attachment = issubstr( weapon, "+" );
-    parts = strtok(weapon, "+");
-    gun_name = parts[0];
-    
-    if(!isdefined(weapons[gun_name])) return "Not a valid weapon.";
-    if(parts.size > 2) return "Multiple attachments not valid.";
-    
-    if(has_attachment)
-    {
-        if(!isdefined(parts[1]))
-        {
-            return "Not a valid attachment.";
-        }
-
-        if(weapons[gun_name].size == 0) 
-        {
-            return "Weapon cannot use attachments."; 
-        }
-
-        attachment = parts[1];
-        legal_attachment = 0;
-        foreach(att in weapons[gun_name])
-        {
-            if(att == attachment)
-            legal_attachment = 1;
-        }
-        if(!legal_attachment)
-        {
-            return "Not a valid attachment.";
-        }
+        from = "speedlow";
+        to = "speedmid";
+        rt = ratio / 0.5;
     }
     else
     {
-        if(weapons[gun_name].size > 0) 
-        {
-            return "Weapon requires an attachment."; 
-        }
+        from = "speedmid";
+        to = "speedhigh";
+        rt = (ratio - 0.5) / 0.5;
     }
-    
-    // Empty error means success. The chat command displays confirmation after saving.
-    return "";
+    color = color_vector(from) + (color_vector(to) - color_vector(from)) * rt;
+    self.speedometer.color = color;
+    self.speedometer.glowcolor = color * 0.7;
+    self.speedometer.alpha = color_alpha(from) + (color_alpha(to) - color_alpha(from)) * rt;
 }
 
-init_default_config()
-{
-    level.B2EE_CFG = [];
-    level.B2EE_CFG["hud_timer"]         = 1;
-    level.B2EE_CFG["show_stats"]        = 1;
-
-    level.B2EE_CFG["super_timing"]      = 0;
-
-    level.B2EE_CFG["color_per_map"]     = 0;
-    defaults = color_defaults();
-    foreach(slot in getarraykeys(defaults))
-        level.B2EE_CFG[COLOR_CFG_PREFIX + slot] = defaults[slot];
-}
+/*
+ ************************************************************************************************************
+ ************************************************ HUD COLORS ************************************************
+ ************************************************************************************************************
+ The color command: saved slot colors, chat input parsing, applying colors to the HUD
+*/
 
 // The cfg key a slot is read from and saved to: color_<slot>, or color_<map>_<slot> with colors per map
 color_key(slot)
@@ -1571,135 +1268,538 @@ apply_colors()
     }
 }
 
-read_config()
+/*
+ ************************************************************************************************************
+ ************************************************** STATS ***************************************************
+ ************************************************************************************************************
+ Restart and completion counts kept in B2EE.stats
+*/
+
+stats_tracking()
 {
-    config_handle = fs_fopen(CFG_FILE, "read");
-    settings = fs_read(config_handle);
-
-    foreach(setting in strtok(settings, "\n"))
-    {
-        split = strtok(setting, "=");
-        level.B2EE_CFG[split[0]] = split[1];
-    }
-
-    fs_fclose(config_handle);
-}
-
-write_config()
-{
-    data = "";
-
-    foreach(setting in getarraykeys(level.B2EE_CFG))
-    {
-        data += setting + "=" + level.B2EE_CFG[setting] + "\n";
-    }
-
-    fs_remove(CFG_FILE);
-    FS_WRITE_CLOSE(CFG_FILE, data);
-}
-
-setup_splits_and_labels()
-{
+    //permanent stats
+    init_stats();
+    if(fs_testfile(STATS_FILE))
+        read_stats();
+    else
+        write_stats();
     flag_wait("initial_players_connected");
 
-    // ====== Split Name Labels ======
+    //session stats
+    mode = level.script + "_";
+    if(level.B2EE_SUPER_TIMING == 1) mode = "super_";
+    restarts_string = mode + level.players.size + "p_restarts";
+    completions_string = mode + level.players.size + "p_completions";
+    set_dvar_if_unset(restarts_string, 0);
+    set_dvar_if_unset(completions_string, 0);
 
-    // Tranzit
-    level.B2EE_LABELS["jetgun_power_off"] = "Jetgun/Power off";
-    level.B2EE_LABELS["turbines"] = "Turbines";
-    level.B2EE_LABELS["tower"] = "Tower";
-    level.B2EE_LABELS["EMP"] = "Lights";
-
-    // Die Rise
-    level.B2EE_LABELS["highrise_symbols"] = "Symbols";
-    level.B2EE_LABELS["highrise_perks"] = "High Maintenance";
-
-    // Mob of the Dead
-    level.B2EE_LABELS["dryer"] = "Dryer";
-    level.B2EE_LABELS["gondola_1"] = "Gondola I";
-    level.B2EE_LABELS["gondola_2"] = "Gondola II";
-    level.B2EE_LABELS["gondola_3"] = "Gondola III";
-    level.B2EE_LABELS["plane_1"] = "Plane I";
-    level.B2EE_LABELS["plane_2"] = "Plane II";
-    level.B2EE_LABELS["plane_3"] = "Plane III";
-    level.B2EE_LABELS["codes"] = "Codes";
-    level.B2EE_LABELS["headphones"] = "Headphones";
-    level.B2EE_LABELS["fight"] = "Showdown";
-
-    // Buried
-    level.B2EE_LABELS["boxhit"] = "Boxhit";
-    level.B2EE_LABELS["ghosts"] = "Ghosts";
-    level.B2EE_LABELS["cipher"] = "Cipher";
-    level.B2EE_LABELS["time_travel"] = "Time Travel";
-    level.B2EE_LABELS["bells"] = "Bells";
-    level.B2EE_LABELS["levers"] = "Levers";
-    level.B2EE_LABELS["sharpshooter"] = "Sharpshooter";
-    level.B2EE_LABELS["mined_games"] = "Mined Games";
-
-    // Origins
-    level.B2EE_LABELS["NML"] = "NML";
-    level.B2EE_LABELS["boxes"] = "Boxes";
-    level.B2EE_LABELS["staff_1"] = "Staff I";
-    level.B2EE_LABELS["staff_2"] = "Staff II";
-    level.B2EE_LABELS["staff_3"] = "Staff III";
-    level.B2EE_LABELS["staff_4"] = "Staff IV";
-    level.B2EE_LABELS["AFD"] = "AFD";
-    level.B2EE_LABELS["rain_fire"] = "Rain Fire";
-    level.B2EE_LABELS["freedom"] = "Freedom";
-
-    // ====== Split Lists ======
-
-    splits = [];
-    splits["zm_transit"] = strtok("jetgun_power_off|branch", "|");
-    splits["zm_highrise"] = strtok("highrise_symbols|highrise_perks", "|");
-
-    if(IS_SOLO)
+    //dont track mid run super maps
+    if( !level.B2EE_SUPER_TIMING || IS_TRANZIT || !IS_VICTIS)
     {
-        splits["zm_prison"] = strtok("dryer|gondola_1|plane_1|gondola_2|plane_2|gondola_3|plane_3|codes|headphones", "|");
-        splits["zm_buried"] = strtok("boxhit|ghosts|cipher|time_travel|branch|sharpshooter", "|");
-        splits["zm_tomb"] = strtok("NML|boxes|staff_1|staff_2|staff_3|staff_4|AFD|rain_fire|freedom", "|");
+        flag_wait("timer_start");
+        level.B2EE_STATS[restarts_string] = int(level.B2EE_STATS[restarts_string]) + 1;
+        setdvar(restarts_string, getdvarint(restarts_string) + 1);
+        write_stats();
+        wait 1; //wait for welcome message to fade
+        iprintln("[Restarts] Total: " + level.B2EE_STATS[restarts_string] + " Session: " + getdvarint(restarts_string) + "\n[Completions] Total: " + level.B2EE_STATS[completions_string] + " Session: " + getdvarint(completions_string));
+    }
+
+    //track completions
+    flag_wait("timer_end");
+    if(level.B2EE_SUPER_TIMING && (IS_TRANZIT || IS_DIE_RISE)) return;
+    level.B2EE_STATS[completions_string] = int(level.B2EE_STATS[completions_string]) + 1;
+    setdvar(completions_string, getdvarint(completions_string) + 1);
+    write_stats();
+}
+
+init_stats()
+{
+    level.B2EE_STATS = [];
+
+    foreach(map in array("zm_transit_", "zm_highrise_", "zm_prison_", "zm_buried_", "zm_tomb_", "super_"))
+    {
+        for(i = 4; i > 0; i--)
+        {
+            level.B2EE_STATS[map + i + "p_completions"] = 0;
+            level.B2EE_STATS[map + i + "p_restarts"] = 0;
+        }
+    }
+}
+
+read_stats()
+{
+    stats_handle = fs_fopen(STATS_FILE, "read");
+    stats = fs_read(stats_handle);
+    tokens = strtok(stats, "\n");
+
+    foreach(stat in tokens)
+    {
+        split = strtok(stat, "=");
+        level.B2EE_STATS[split[0]] = split[1];
+    }
+
+    fs_fclose(stats_handle);
+}
+
+write_stats()
+{
+    data = "";
+    foreach(stat in getarraykeys(level.B2EE_STATS))
+        data += stat + "=" + level.B2EE_STATS[stat] + "\n";
+
+    fs_remove(STATS_FILE);
+    FS_WRITE_CLOSE(STATS_FILE, data);
+}
+
+/*
+ ************************************************************************************************************
+ ******************************************** DVARS / ANTICHEAT *********************************************
+ ************************************************************************************************************
+ Restricted dvars and the monitor that reports a change
+*/
+
+run_anticheat()
+{
+    wait 0.10; // make sure dvar cheat hud element is alive
+    if(getDvarInt("EE_anticheat"))
+    {
+        level.B2EE_RESTRICTED_DVARS = [];
+        flag_wait("initial_players_connected");
+
+        //Range dvars
+        add_restricted_dvar_range( "cg_fov", 65, 120, 90 );
+        add_restricted_dvar_range( "cg_fov_default", 65, 120, 90 );
+        add_restricted_dvar_range( "sv_clientFpsLimit", 20, 250, 90 );
+
+        //Value dvars
+        add_restricted_dvar_value( "bg_gravity", 800 );
+        add_restricted_dvar_value( "cg_drawIdentifier", 1 );
+        add_restricted_dvar_value( "cg_flashScriptHashes", 1 );
+        add_restricted_dvar_value( "cg_fovmin", 10 );
+        //add_restricted_dvar_value( "cg_fovScale", 1 );
+        add_restricted_dvar_value( "cg_weaponCycleDelay", 0 );
+        add_restricted_dvar_value( "cl_fix_25day_blackscreen", 0 );
+        add_restricted_dvar_value( "g_fix_entity_leaks", 0 );
+        add_restricted_dvar_value( "g_speed", 190 );
+        add_restricted_dvar_value( "g_zm_fix_damage_overflow", 0 );
+        add_restricted_dvar_value( "player_backSpeedScale", 0.7 );
+        add_restricted_dvar_value( "player_sprintunlimited", 0 );
+        add_restricted_dvar_value( "player_strafeSpeedScale", 0.8 );
+        add_restricted_dvar_value( "snd_debug", 0 );
+        add_restricted_dvar_value( "sv_cheats", 0 );
+
+        //String dvars
+        add_restricted_dvar_string( "snd_debug_alias_filter", "" );
+
+        level thread dvar_monitor();
+
+        flag_wait("timer_end");
+        cmdexec("flashScriptHashes");
     }
     else
     {
-        splits["zm_prison"] = strtok("plane_1|plane_2|plane_3|codes|fight", "|");
-        splits["zm_buried"] = strtok("cipher|time_travel|branch|sharpshooter", "|");
-        splits["zm_tomb"] = strtok("boxes|AFD|freedom", "|");
+        setdvar("cg_flashScriptHashes", 0);
+        setdvar("cg_drawIdentifier", 0);
+        flag_wait("initial_blackscreen_passed");
+        iprintln("Anticheat - ^1Disabled");
     }
-
-    if(level.B2EE_SUPER_TIMING)
-    {
-        splits["zm_buried"][splits["zm_buried"].size] = "mined_games";
-    }
-
-    level.B2EE_SPLIT_LIST = splits[level.script];
-
-    // ====== Branch Splits (replace "branch" once the side is known) ======
-
-    level.B2EE_BRANCH_SPLITS = [];
-    level.B2EE_BRANCH_SPLITS["zm_transit"] = [];
-    level.B2EE_BRANCH_SPLITS["zm_buried"] = [];
-    level.B2EE_BRANCH_SPLITS["zm_transit"]["richtofen"] = array("tower", "EMP");
-    level.B2EE_BRANCH_SPLITS["zm_transit"]["maxis"] = array("turbines");
-    level.B2EE_BRANCH_SPLITS["zm_buried"]["richtofen"] = array("levers");
-    level.B2EE_BRANCH_SPLITS["zm_buried"]["maxis"] = array("bells");
-
-    if(IS_BURIED) level thread buried_side_watch();
 }
 
-game_time_string(time)
+dvar_monitor()
 {
-	total_sec = int(time / 1000);
-    mn = int(total_sec / 60);   //minutes
-    se = int(total_sec % 60);   //seconds
-    ce = (time % 1000) / 10;    //centiseconds
+    cheat_hud = newhudelem();
+    cheat_hud.sort = HUD_SORT;
+    cheat_hud.alignx = "center";
+    cheat_hud.aligny = "top";
+    cheat_hud.horzalign = "center"; // user_left respects aspect ratio
+    cheat_hud.vertalign = "top";
+    cheat_hud.fontscale = 1.4;
+    cheat_hud.hidewheninmenu = 0;
+    cheat_hud.alpha = 0;
+    cheat_hud.color = (1, 0, 0);
+    cheat_hud.glowcolor = (1, 1, 1);
+    level.B2EE_CHEAT_HUD = cheat_hud;
+    level.B2EE_CHEAT_STRING = "ILLEGAL DVAR CHANGE";
+    cheat_hud setTextUnlimited(level.B2EE_CHEAT_STRING);
 
-    time_string = "";
-    time_string += (mn > 9) ? int(mn)       : "0" + int(mn);
-    time_string += (se > 9) ? ":" + se      : ":0" + se;
-    time_string += (ce > 9) ? "." + int(ce) : ".0" + int(ce);
-
-	return time_string;
+    foreach(player in getplayers())
+    {
+        if(player ishost())
+        {
+            level thread level_dvar_monitor(player.name);
+        }
+        else
+        {
+            player thread client_dvar_initial_responses();
+            player thread player_dvar_monitor();
+        }
+    }   
 }
+
+start_dvar_monitor()
+{
+    if(self ishost())
+    {
+        // The level monitor covers the host; avoid duplicate client reports.
+        level.B2EE_DVAR_HOST_NAME = self.name;
+        return;
+    }
+
+    self thread player_dvar_monitor();
+}
+
+player_dvar_monitor()
+{
+    self endon("disconnect");
+    whitelist = strtok("sv_cheats|cg_fov|cg_fovscale|cg_fovmin|com_maxfps|cg_debuginfocorneroffset|cg_flashscripthashes|cg_drawidentifier|r_mode|loc_language|developer|developer_script", "|");
+    foreach(dvar in whitelist)
+    {
+        if(isdefined(level.B2EE_RESTRICTED_DVARS[dvar]))
+            self enableDvarChangedNotify(dvar);
+            self getClientDvar(dvar);
+    }
+
+    while(true)
+    {
+        self waittill("dvar_changed", dvar, new, old);
+        report_dvar_violation(self.name, dvar, new);
+    }
+}
+
+client_dvar_initial_responses()
+{
+    while(!flag("initial_blackscreen_passed"))
+    {
+        self waittill("get_client_dvar_response", dvar, value);
+        report_dvar_violation(self.name, dvar, value);
+    }
+}
+
+level_dvar_monitor(host_name)
+{
+    while(true)
+    {
+        level waittill("dvar_changed", dvar, new, old);
+        report_dvar_violation(host_name, dvar, new);
+    }
+}
+
+report_dvar_violation(source_name, dvar, new)
+{
+    dvar = tolower(dvar);
+    data = level.B2EE_RESTRICTED_DVARS[dvar];
+    if(!isdefined(data))
+        return;
+
+    if(data.type == "value")
+    {
+        value = float(new);
+        if(value == data.value)
+            return;
+    }
+    else if(data.type == "range")
+    {
+        value = float(new);
+        if(value >= data.min && value <= data.max)
+            return;
+    }
+    else if(data.type == "string")
+    {
+        if(new == data.value)
+            return;
+        value = toupper(new);
+    }
+    else
+        return;
+
+    // No waits: each listener appends directly to the same HUD without a notify queue.
+    level.B2EE_CHEAT_STRING = level.B2EE_CHEAT_STRING + "\n" + source_name + ": " + toupper(dvar) + " " + value;
+    level.B2EE_CHEAT_HUD.alpha = 1;
+    level.B2EE_CHEAT_HUD setTextUnlimited(level.B2EE_CHEAT_STRING);
+}
+
+add_restricted_dvar_value( dvar_in, value )
+{
+    dvar = tolower(dvar_in);
+    level.B2EE_RESTRICTED_DVARS[dvar] = spawnStruct();
+    level.B2EE_RESTRICTED_DVARS[dvar].string = dvar;
+    level.B2EE_RESTRICTED_DVARS[dvar].type = "value";
+    level.B2EE_RESTRICTED_DVARS[dvar].value = value;
+    setdvar(dvar, value);
+    enableDvarChangedNotify(dvar);
+}
+
+add_restricted_dvar_range( dvar_in, min, max, normal)
+{
+    dvar = tolower(dvar_in);
+    level.B2EE_RESTRICTED_DVARS[dvar] = spawnStruct();
+    level.B2EE_RESTRICTED_DVARS[dvar].string = dvar;
+    level.B2EE_RESTRICTED_DVARS[dvar].type = "range";
+    level.B2EE_RESTRICTED_DVARS[dvar].min = min;
+    level.B2EE_RESTRICTED_DVARS[dvar].max = max;
+    val = getdvarfloat(dvar);
+    if(val < min || val > max)
+    {
+        setdvar(dvar, normal);
+    }
+    enableDvarChangedNotify(dvar);
+}
+
+add_restricted_dvar_string( dvar_in, string )
+{
+    dvar = tolower(dvar_in);
+    level.B2EE_RESTRICTED_DVARS[dvar] = spawnStruct();
+    level.B2EE_RESTRICTED_DVARS[dvar].string = dvar;
+    level.B2EE_RESTRICTED_DVARS[dvar].type = "string";
+    level.B2EE_RESTRICTED_DVARS[dvar].value = string;
+    setdvar(dvar, string);
+    enableDvarChangedNotify(dvar);
+}
+
+/*
+ ************************************************************************************************************
+ ******************************************** PERMAPERKS / BANK *********************************************
+ ************************************************************************************************************
+ Persistent upgrades and a full bank on TranZit, Die Rise and Buried
+*/
+
+upgrade_dvars()
+{
+    if(!IS_VICTIS) return;
+    level.B2EE_upgrades = [];
+
+    foreach(upgrade in level.pers_upgrades)
+    {
+        foreach(stat_name in upgrade.stat_names)
+            level.B2EE_upgrades[level.B2EE_upgrades.size] = stat_name;
+    }
+
+    set_dvar_if_unset("pers_insta_kill", 0);
+
+    foreach(pers_perk in  level.B2EE_upgrades)
+        set_dvar_if_unset(pers_perk, 1);
+}
+
+upgrades_bank()
+{
+    //Provide all upgrades for vitis maps. Only for tranzit during supers
+    if(!level.B2EE_SUPER_TIMING || IS_TRANZIT)
+    {
+        foreach(upgrade in level.pers_upgrades)
+        {
+            for(i = 0; i < upgrade.stat_names.size; i++)
+            {
+                val = (getdvarint(upgrade.stat_names[i]) > 0) * upgrade.stat_desired_values[i];
+                self maps\mp\zombies\_zm_stats::set_client_stat(upgrade.stat_names[i], val);
+            }
+        }
+
+        self player_rig_fridge();
+    }
+    else if(IS_BURIED) //Provide flopper on super runs
+    {
+        self maps\mp\zombies\_zm_stats::set_client_stat("pers_flopper_counter", getdvarint("pers_flopper_counter"));
+    }
+
+    flag_wait("initial_blackscreen_passed");
+    self maps\mp\zombies\_zm_stats::set_map_stat("depositBox", int(level.bank_account_max), level.banking_map);
+    self.account_value = int(level.bank_account_max);
+}
+
+/*
+ ************************************************************************************************************
+ ************************************************** FRIDGE **************************************************
+ ************************************************************************************************************
+ Each player's fridge weapon, checked against the fridge list
+*/
+
+player_fridge_weapon()
+{
+    weapon = fridge_default();
+    map = level.B2EE_SUPER_TIMING ? "super" : level.script;
+    fridge_string = map + "_fridge_" + self.name;
+    if(isdefined(level.B2EE_CFG[fridge_string]))
+    {
+        cfg_weapon = level.B2EE_CFG[fridge_string];
+        if(fridge_validation_error(cfg_weapon) == "")
+        {
+            weapon = cfg_weapon;
+        }
+    }
+    return weapon;
+}
+
+player_rig_fridge()
+{
+    weapon = self player_fridge_weapon();
+    self maps\mp\zombies\_zm_stats::clear_stored_weapondata();
+
+    wpn = [];
+    wpn["clip"] = weaponclipsize(weapon);
+    wpn["stock"] = weaponmaxammo(weapon);
+
+    //Weapons not loaded on this map report 0 ammo, use recorded values instead
+    if(wpn["clip"] == 0 && wpn["stock"] == 0)
+    {
+        wpn["clip"] = fridge_recorded_ammo(weapon, "clip");
+        wpn["stock"] = fridge_recorded_ammo(weapon, "stock");
+    }
+
+    wpn["dw_name"] = weapondualwieldweaponname(weapon);
+    wpn["alt_name"] = weaponaltweaponname(weapon);
+    wpn["lh_clip"] = ( wpn["dw_name"] != "none" ) ? weaponclipsize(wpn["dw_name"]) : 0;
+
+    if ( wpn["alt_name"] != "none" )
+    {
+        wpn["alt_clip"] = weaponclipsize(wpn["alt_name"]);
+        wpn["alt_stock"] = weaponmaxammo(wpn["alt_name"]);
+    }
+    else
+    {
+        wpn["alt_clip"] = 0;
+        wpn["alt_stock"] = 0;
+    }
+
+    self setdstat("PlayerStatsByMap", "zm_transit", "weaponLocker", "name", weapon);
+    self setdstat("PlayerStatsByMap", "zm_transit", "weaponLocker", "clip", wpn["clip"]);
+    self setdstat("PlayerStatsByMap", "zm_transit", "weaponLocker", "stock", wpn["stock"]);
+    self setdstat("PlayerStatsByMap", "zm_transit", "weaponLocker", "alt_clip", wpn["alt_clip"]);
+    self setdstat("PlayerStatsByMap", "zm_transit", "weaponLocker", "alt_stock", wpn["alt_stock"]);
+    self setdstat("PlayerStatsByMap", "zm_transit", "weaponLocker", "lh_clip", wpn["lh_clip"]);
+}
+
+//Hardcoded ammo values for Die Rise/Buried fridge weapons TranZit does not load
+fridge_recorded_ammo(weapon, type)
+{
+    parts = strtok(weapon, "+");
+    switch(parts[0])
+    {
+        case "svu_zm":              clip = 12;  stock = 96;  break;
+        case "svu_upgraded_zm":     clip = 12;  stock = 192; break;
+        case "pdw57_zm":            clip = 50;  stock = 200; break;
+        case "pdw57_upgraded_zm":   clip = 50;  stock = 350; break;
+        case "an94_zm":             clip = 30;  stock = 300; break;
+        case "an94_upgraded_zm":    clip = 50;  stock = 600; break;
+        case "lsat_zm":             clip = 100; stock = 400; break;
+        case "lsat_upgraded_zm":    clip = 100; stock = 600; break;
+        case "rnma_zm":             clip = 6;   stock = 84;  break;
+        case "rnma_upgraded_zm":    clip = 12;  stock = 96;  break;
+        default:                    clip = 0;   stock = 0;   break;
+    }
+
+    if(type == "clip") return clip;
+    return stock;
+}
+
+fridge_default()
+{
+    if(level.B2EE_SUPER_TIMING) return "svu_zm";
+    if(IS_TRANZIT) return "usrpg_upgraded_zm";
+    if(IS_DIE_RISE) return "svu_zm";
+    if(IS_BURIED)
+    {
+        if(IS_SOLO) return "tar21_upgraded_zm+mms";
+        return "mp5k_zm";
+    }
+    return "none";
+}
+
+fridge_validation_error(weapon)
+{
+    if(!IS_VICTIS) return "Fridge available on TranZit, Die Rise and Buried";
+
+    weapons = [];
+
+    no_attachments = array(
+        "judge_zm", "kard_zm", "fiveseven_zm", "beretta93r_zm",
+        "fivesevendw_zm", "fivesevendw_upgraded_zm",
+        "ak74u_zm", "mp5k_zm", "mp5k_upgraded_zm",
+        "870mcs_zm", "rottweil72_zm", "rottweil72_upgraded_zm",
+        "saiga12_zm", "srm1216_zm", "m14_zm", "m14_upgraded_zm",
+        "saritch_zm", "m16_zm", "m16_gl_upgraded_zm",
+        "tar21_zm", "galil_zm", "fnfal_zm", "dsr50_zm",
+        "barretm82_zm", "hamr_zm", "usrpg_zm", "usrpg_upgraded_zm",
+        "m32_zm", "m32_upgraded_zm", "python_zm", "python_upgraded_zm",
+        "qcw05_zm", "xm8_zm", "type95_zm", "rpd_zm", "rpd_upgraded_zm",
+        "pdw57_zm", "svu_zm", "an94_zm", "rnma_zm", "rnma_upgraded_zm",
+        "lsat_zm"
+    );
+
+    foreach(name in no_attachments)
+        weapons[name] = [];
+
+    weapons["judge_upgraded_zm"] = array("extbarrel", "dualclip_judge");
+    weapons["kard_upgraded_zm"] = array("extbarrel", "dualclip");
+    weapons["fiveseven_upgraded_zm"] = array("extbarrel", "dualclip");
+    weapons["beretta93r_upgraded_zm"] = array("extbarrel", "dualclip");
+    weapons["ak74u_upgraded_zm"] = array("reflex");
+    weapons["870mcs_upgraded_zm"] = array("reflex", "extbarrel");
+    weapons["saiga12_upgraded_zm"] = array("reflex", "extbarrel");
+    weapons["srm1216_upgraded_zm"] = array("reflex", "extbarrel");
+    weapons["saritch_upgraded_zm"] = array("dualoptic", "reflex", "rangefinder", "mms");
+    weapons["tar21_upgraded_zm"] = array("reflex", "longbreath", "rangefinder", "gl", "mms");
+    weapons["galil_upgraded_zm"] = array("reflex");
+    weapons["fnfal_upgraded_zm"] = array("reflex");
+    weapons["dsr50_upgraded_zm"] = array("vzoom", "is", "silencer");
+    weapons["barretm82_upgraded_zm"] = array("vzoom");
+    weapons["hamr_upgraded_zm"] = array("reflex", "grip", "acog");
+    weapons["qcw05_upgraded_zm"] = array("reflex", "grip", "dualclip", "sf");
+    weapons["xm8_upgraded_zm"] = array("reflex", "longbreath", "rangefinder", "gl", "mms");
+    weapons["type95_upgraded_zm"] = array("reflex", "longbreath", "rangefinder", "gl", "mms");
+    weapons["pdw57_upgraded_zm"] = array("reflex", "rangefinder", "mms");
+    weapons["svu_upgraded_zm"] = array("vzoom");
+    weapons["an94_upgraded_zm"] = array("reflex", "grip", "rangefinder", "mms");
+    weapons["lsat_upgraded_zm"] = array("rangefinder", "reflex", "grip", "acog");
+
+    has_attachment = issubstr( weapon, "+" );
+    parts = strtok(weapon, "+");
+    gun_name = parts[0];
+    
+    if(!isdefined(weapons[gun_name])) return "Not a valid weapon.";
+    if(parts.size > 2) return "Multiple attachments not valid.";
+    
+    if(has_attachment)
+    {
+        if(!isdefined(parts[1]))
+        {
+            return "Not a valid attachment.";
+        }
+
+        if(weapons[gun_name].size == 0) 
+        {
+            return "Weapon cannot use attachments."; 
+        }
+
+        attachment = parts[1];
+        legal_attachment = 0;
+        foreach(att in weapons[gun_name])
+        {
+            if(att == attachment)
+            legal_attachment = 1;
+        }
+        if(!legal_attachment)
+        {
+            return "Not a valid attachment.";
+        }
+    }
+    else
+    {
+        if(weapons[gun_name].size > 0) 
+        {
+            return "Weapon requires an attachment."; 
+        }
+    }
+    
+    // Empty error means success. The chat command displays confirmation after saving.
+    return "";
+}
+
+/*
+ ************************************************************************************************************
+ ********************************************* EE REPLACEMENTS **********************************************
+ ************************************************************************************************************
+ Madeup scripts: vanilla Easter egg functions replaced so fewer players can finish them, and Super mode changes
+*/
 
 madeup_replaces()
 {
@@ -1742,82 +1842,76 @@ super_replaces()
         replacefunc(getfunction("maps/mp/zm_transit_sq", "richtofen_sidequest_c"), ::replace_richtofen_sidequest_c);
 }
 
-/* =============================================================================================  */
-/*                                   NAV CARDS                                                    */
-/* =============================================================================================  */
+/* ============================================== NAV CARDS =============================================== */
+
 navcard_set()
 {
     map = getsubstr(level.script, 3);
     stat_strings = array("sq_" + map + "_started", "navcard_applied_zm_" + map);
 
     // Build NAV enter cards
-	foreach( runner in get_players())
-	{
-		foreach(stat in stat_strings)
-		{
-			if(!(runner maps\mp\zombies\_zm_stats::get_global_stat( stat ) ))
-			{
-				runner maps\mp\gametypes_zm\_globallogic_score::initPersStat( stat, 0 );
-				runner maps\mp\zombies\_zm_stats::increment_client_stat( stat, 0 );
-			}
-		}
-	}
+    foreach( runner in get_players())
+    {
+        foreach(stat in stat_strings)
+        {
+            if(!(runner maps\mp\zombies\_zm_stats::get_global_stat( stat ) ))
+            {
+                runner maps\mp\gametypes_zm\_globallogic_score::initPersStat( stat, 0 );
+                runner maps\mp\zombies\_zm_stats::increment_client_stat( stat, 0 );
+            }
+        }
+    }
 }
 
-/* =============================================================== */
-/* The functions below are an independent implementation           */
-/* that emulates the behavior of the scripts found at:             */
-/* https://github.com/Hadi77KSA/Plutonium-T6-Any-Player-EE-Scripts */
-/* =============================================================== */
+/* The madeup overrides below are an independent implementation that emulates the behavior of the scripts at
+   https://github.com/Hadi77KSA/Plutonium-T6-Any-Player-EE-Scripts */
 
-/* =============================================================================================  */
-/*                                   TRANZIT FUNCTION OVERRIDES                                   */
-/* =============================================================================================  */
+/* =============================================== TRANZIT ================================================ */
 
 //[Maxis] Allow solo player to complete turbine step
 replace_maxis_sidequest_b()
 {
-	level endon( "power_on" );
+    level endon( "power_on" );
 
-	while ( true )
-	{
-		level waittill( "stun_avogadro", avogadro );
+    while ( true )
+    {
+        level waittill( "stun_avogadro", avogadro );
 
-		//MODIFIED: solo needs one powered turbine, not two.
-		//Vanilla: if ( isdefined( level.sq_progress["maxis"]["A_turbine_1"] ) && is_true( level.sq_progress["maxis"]["A_turbine_1"].powered ) && ( isdefined( level.sq_progress["maxis"]["A_turbine_2"] ) && is_true( level.sq_progress["maxis"]["A_turbine_2"].powered ) ) )
-		if ( isdefined( level.sq_progress["maxis"]["A_turbine_1"] ) && is_true( level.sq_progress["maxis"]["A_turbine_1"].powered ) && ( IS_SOLO || ( isdefined( level.sq_progress["maxis"]["A_turbine_2"] ) && is_true( level.sq_progress["maxis"]["A_turbine_2"].powered ))) )
-		//MODIFIED END
-		{
-			if ( isdefined( avogadro ) && avogadro istouching( level.sq_volume ) )
-			{
-				level notify( "end_avogadro_turbines" );
-				break;
-			}
-		}
-	}
+        //MODIFIED: solo needs one powered turbine, not two.
+        //Vanilla: if ( isdefined( level.sq_progress["maxis"]["A_turbine_1"] ) && is_true( level.sq_progress["maxis"]["A_turbine_1"].powered ) && ( isdefined( level.sq_progress["maxis"]["A_turbine_2"] ) && is_true( level.sq_progress["maxis"]["A_turbine_2"].powered ) ) )
+        if ( isdefined( level.sq_progress["maxis"]["A_turbine_1"] ) && is_true( level.sq_progress["maxis"]["A_turbine_1"].powered ) && ( IS_SOLO || ( isdefined( level.sq_progress["maxis"]["A_turbine_2"] ) && is_true( level.sq_progress["maxis"]["A_turbine_2"].powered ))) )
+        //MODIFIED END
+        {
+            if ( isdefined( avogadro ) && avogadro istouching( level.sq_volume ) )
+            {
+                level notify( "end_avogadro_turbines" );
+                break;
+            }
+        }
+    }
 
-	level notify( "maxis_stage_b" );
+    level notify( "maxis_stage_b" );
     level thread [[getfunction("maps/mp/zm_transit_sq", "maxissay")]]("vox_maxi_avogadro_emp_0", ( 7737, -416, -142 ));
     [[getfunction("maps/mp/zm_transit_sq", "update_sidequest_stats")]]("sq_transit_maxis_stage_3");
-	player = get_players();
-	player[0] setclientfield( "sq_tower_sparks", 1 );
-	player[0] setclientfield( "screecher_maxis_lights", 1 );
-	level thread [[getfunction("maps/mp/zm_transit_sq", "maxis_sidequest_complete_check")]]( "B_complete" );
+    player = get_players();
+    player[0] setclientfield( "sq_tower_sparks", 1 );
+    player[0] setclientfield( "screecher_maxis_lights", 1 );
+    level thread [[getfunction("maps/mp/zm_transit_sq", "maxis_sidequest_complete_check")]]( "B_complete" );
 }
 
 //[Maxis] Allow solo player to progress
 replace_get_how_many_progressed_from( story, a, b )
 {
-	//MODIFIED: solo counts one turbine as both.
-	//Vanilla: if ( isdefined( level.sq_progress[story][a] ) && !isdefined( level.sq_progress[story][b] ) || !isdefined( level.sq_progress[story][a] ) && isdefined( level.sq_progress[story][b] ) )
-	//Vanilla: else if ( isdefined( level.sq_progress[story][a] ) && isdefined( level.sq_progress[story][b] ) )
-	if ( !IS_SOLO && (isdefined( level.sq_progress[story][a] ) && !isdefined( level.sq_progress[story][b] ) || !isdefined( level.sq_progress[story][a] ) && isdefined( level.sq_progress[story][b] )) )
-		return 1;
-	else if ( isdefined( level.sq_progress[story][a] ) && ( IS_SOLO || isdefined( level.sq_progress[story][b] ) ) )
-		return 2;
-	//MODIFIED END
+    //MODIFIED: solo counts one turbine as both.
+    //Vanilla: if ( isdefined( level.sq_progress[story][a] ) && !isdefined( level.sq_progress[story][b] ) || !isdefined( level.sq_progress[story][a] ) && isdefined( level.sq_progress[story][b] ) )
+    //Vanilla: else if ( isdefined( level.sq_progress[story][a] ) && isdefined( level.sq_progress[story][b] ) )
+    if ( !IS_SOLO && (isdefined( level.sq_progress[story][a] ) && !isdefined( level.sq_progress[story][b] ) || !isdefined( level.sq_progress[story][a] ) && isdefined( level.sq_progress[story][b] )) )
+        return 1;
+    else if ( isdefined( level.sq_progress[story][a] ) && ( IS_SOLO || isdefined( level.sq_progress[story][b] ) ) )
+        return 2;
+    //MODIFIED END
 
-	return 0;
+    return 0;
 }
 
 //[Richtofen] Super mode: EMP step completes after SUPER_EMP_LIGHTS lamp posts instead of 4
@@ -1884,46 +1978,44 @@ super_check_for_richtofen_c_failure()
     }
 }
 
-/* =============================================================================================  */
-/*                                  DIE RISE FUNCTION OVERRIDES                                   */
-/* =============================================================================================  */
+/* =============================================== DIE RISE =============================================== */
 
 //Require as many elevator symbols as there are players ingame
 replace_sq_atd_elevators()
 {
-	a_elevators = array( "elevator_bldg1b_trigger", "elevator_bldg1d_trigger", "elevator_bldg3b_trigger", "elevator_bldg3c_trigger" );
-	a_elevator_flags = array( "sq_atd_elevator0", "sq_atd_elevator1", "sq_atd_elevator2", "sq_atd_elevator3" );
+    a_elevators = array( "elevator_bldg1b_trigger", "elevator_bldg1d_trigger", "elevator_bldg3b_trigger", "elevator_bldg3c_trigger" );
+    a_elevator_flags = array( "sq_atd_elevator0", "sq_atd_elevator1", "sq_atd_elevator2", "sq_atd_elevator3" );
 
-	for ( i = 0; i < a_elevators.size; i++ )
-	{
-		trig_elevator = getent( a_elevators[i], "targetname" );
+    for ( i = 0; i < a_elevators.size; i++ )
+    {
+        trig_elevator = getent( a_elevators[i], "targetname" );
         trig_elevator thread [[getfunction("maps/mp/zm_highrise_sq_atd", "sq_atd_watch_elevator")]]( a_elevator_flags[i] );
-	}
+    }
 
     //MODIFIED: one elevator per player, not all four.
     //Vanilla: while ( !flag( "sq_atd_elevator0" ) || !flag( "sq_atd_elevator1" ) || !flag( "sq_atd_elevator2" ) || !flag( "sq_atd_elevator3" ) )
     while ( int( flag( "sq_atd_elevator0" ) ) + int( flag( "sq_atd_elevator1" ) ) + int( flag( "sq_atd_elevator2" ) ) + int( flag( "sq_atd_elevator3" ) ) < level.starting_player_count )
     //MODIFIED END
-	{
-		flag_wait_any_array( a_elevator_flags );
-		wait 0.5;
-	}
+    {
+        flag_wait_any_array( a_elevator_flags );
+        wait 0.5;
+    }
 
-	a_dragon_icons = getentarray( "elevator_dragon_icon", "targetname" );
+    a_dragon_icons = getentarray( "elevator_dragon_icon", "targetname" );
 
-	foreach ( m_icon in a_dragon_icons )
-	{
-		v_off_pos = m_icon.m_lit_icon.origin;
-		m_icon.m_lit_icon unlink();
-		m_icon unlink();
-		m_icon.m_lit_icon.origin = m_icon.origin;
-		m_icon.origin = v_off_pos;
-		m_icon.m_lit_icon linkto( m_icon.m_elevator );
-		m_icon linkto( m_icon.m_elevator );
-		m_icon playsound( "zmb_sq_symbol_light" );
-	}
+    foreach ( m_icon in a_dragon_icons )
+    {
+        v_off_pos = m_icon.m_lit_icon.origin;
+        m_icon.m_lit_icon unlink();
+        m_icon unlink();
+        m_icon.m_lit_icon.origin = m_icon.origin;
+        m_icon.origin = v_off_pos;
+        m_icon.m_lit_icon linkto( m_icon.m_elevator );
+        m_icon linkto( m_icon.m_elevator );
+        m_icon playsound( "zmb_sq_symbol_light" );
+    }
 
-	flag_set( "sq_atd_elevator_activated" );
+    flag_set( "sq_atd_elevator_activated" );
     [[getfunction("maps/mp/zm_highrise_sq_atd", "vo_richtofen_atd_elevators")]]();
     level thread [[getfunction("maps/mp/zm_highrise_sq_atd", "vo_maxis_atd_elevators")]]();
 }
@@ -1931,18 +2023,18 @@ replace_sq_atd_elevators()
 //Require as many floor symbols as there are players ingame
 replace_sq_atd_drg_puzzle()
 {
-	level.sq_atd_cur_drg = 0;
-	a_puzzle_trigs = getentarray( "trig_atd_drg_puzzle", "targetname" );
-	a_puzzle_trigs = array_randomize( a_puzzle_trigs );
+    level.sq_atd_cur_drg = 0;
+    a_puzzle_trigs = getentarray( "trig_atd_drg_puzzle", "targetname" );
+    a_puzzle_trigs = array_randomize( a_puzzle_trigs );
 
-	for ( i = 0; i < a_puzzle_trigs.size; i++ )
+    for ( i = 0; i < a_puzzle_trigs.size; i++ )
         a_puzzle_trigs[i] thread [[getfunction("maps/mp/zm_highrise_sq_atd", "drg_puzzle_trig_think")]]( i );
 
-	//MODIFIED: one floor symbol per player, not four.
-	//Vanilla: while ( level.sq_atd_cur_drg < 4 )
-	while ( level.sq_atd_cur_drg < level.starting_player_count )
-		wait 1;
-	//MODIFIED END
+    //MODIFIED: one floor symbol per player, not four.
+    //Vanilla: while ( level.sq_atd_cur_drg < 4 )
+    while ( level.sq_atd_cur_drg < level.starting_player_count )
+        wait 1;
+    //MODIFIED END
 
     flag_set( "sq_atd_drg_puzzle_complete" );
     //MODIFIED: the symbols nobody stood on are turned off and shown lit.
@@ -1958,174 +2050,172 @@ replace_sq_atd_drg_puzzle()
             lit_icon.origin = original_pos;
         }
     }
-    //MODIFIED END
 
+    //MODIFIED END
     level thread [[getfunction("maps/mp/zm_highrise_sq_atd", "vo_maxis_atd_order_complete")]]();
 }
 
 //[Richtofen] Require only one tramplesteam per player
 replace_wait_for_all_springpads_placed( str_type, str_flag )
 {
-	a_spots = getstructarray( str_type, "targetname" );
+    a_spots = getstructarray( str_type, "targetname" );
 
-	while ( !flag( str_flag ) )
-	{
-		is_clear = 0;
-		foreach ( s_spot in a_spots )
-		{
-			//MODIFIED: one springpad per player, the other spots may stay empty.
-			if ( !isdefined( s_spot.springpad ) ) is_clear++;
-		}
+    while ( !flag( str_flag ) )
+    {
+        is_clear = 0;
+        foreach ( s_spot in a_spots )
+        {
+            //MODIFIED: one springpad per player, the other spots may stay empty.
+            if ( !isdefined( s_spot.springpad ) ) is_clear++;
+        }
 
-		if ( is_clear <= 4 - level.starting_player_count ) flag_set( str_flag );
-			//MODIFIED END
-		wait 1;
-	}
+        if ( is_clear <= 4 - level.starting_player_count ) flag_set( str_flag );
+            //MODIFIED END
+        wait 1;
+    }
 }
 
 //[Maxis] Allow springpad step to complete with <4 players
 replace_place_ball_think( t_place_ball, s_lion_spot )
 {
-	t_place_ball endon( "delete" );
-	t_place_ball waittill( "trigger" );
+    t_place_ball endon( "delete" );
+    t_place_ball waittill( "trigger" );
 
-	//MODIFIED: under 4 players the putdown triggers stay.
-	if ( level.starting_player_count > 3 )
-	{
+    //MODIFIED: under 4 players the putdown triggers stay.
+    if ( level.starting_player_count > 3 )
+    {
         [[getfunction("maps/mp/zm_highrise_sq_pts", "pts_putdown_trigs_remove_for_spot")]]( s_lion_spot );
         [[getfunction("maps/mp/zm_highrise_sq_pts", "pts_putdown_trigs_remove_for_spot")]]( s_lion_spot.springpad_buddy );
-	}
-	//MODIFIED END
+    }
+    //MODIFIED END
 
-	self.zm_sq_has_ball = undefined;
-	s_lion_spot.which_ball = self.which_ball;
-	self notify( "zm_sq_ball_used" );
-	s_lion_spot.zm_pts_animating = 1;
-	s_lion_spot.springpad_buddy.zm_pts_animating = 1;
-	flag_set( "pts_2_generator_" + level.current_generator + "_started" );
-	s_lion_spot.which_generator = level.current_generator;
-	level.current_generator++;
-	//MODIFIED: a springpad without a buddy flings to itself.
-	if ( !isdefined( s_lion_spot.springpad_buddy.springpad ) ) s_lion_spot.springpad_buddy.springpad = s_lion_spot.springpad;
-	//MODIFIED END
+    self.zm_sq_has_ball = undefined;
+    s_lion_spot.which_ball = self.which_ball;
+    self notify( "zm_sq_ball_used" );
+    s_lion_spot.zm_pts_animating = 1;
+    s_lion_spot.springpad_buddy.zm_pts_animating = 1;
+    flag_set( "pts_2_generator_" + level.current_generator + "_started" );
+    s_lion_spot.which_generator = level.current_generator;
+    level.current_generator++;
+    //MODIFIED: a springpad without a buddy flings to itself.
+    if ( !isdefined( s_lion_spot.springpad_buddy.springpad ) ) s_lion_spot.springpad_buddy.springpad = s_lion_spot.springpad;
+    //MODIFIED END
     s_lion_spot.springpad thread[[getfunction("maps/mp/zm_highrise_sq_pts", "pts_springpad_fling")]]( s_lion_spot.script_noteworthy, s_lion_spot.springpad_buddy.springpad );
-	self.t_putdown_ball delete();
+    self.t_putdown_ball delete();
 
-	//MODIFIED: 3 players: after the first fling, the ball carrier may place on the opposite trajectory.
-	if ( level.starting_player_count == 3 )
-	{
-		for ( i = 0; i < level.players.size; i++ )
-		{
-			if ( isdefined( level.players[i].zm_sq_has_ball ) && level.players[i].zm_sq_has_ball )
-			{
-				foreach ( s_spot in getstructarray( "pts_lion", "targetname" ) )
-				{
-					if ( isdefined( s_spot.springpad ) && s_spot != s_lion_spot && s_spot.springpad_buddy != s_lion_spot )
-						replace_pts_putdown_trigs_create_for_spot( s_spot, level.players[i] );
-				}
-			}
-		}
-	}
-	//MODIFIED END
+    //MODIFIED: 3 players: after the first fling, the ball carrier may place on the opposite trajectory.
+    if ( level.starting_player_count == 3 )
+    {
+        for ( i = 0; i < level.players.size; i++ )
+        {
+            if ( isdefined( level.players[i].zm_sq_has_ball ) && level.players[i].zm_sq_has_ball )
+            {
+                foreach ( s_spot in getstructarray( "pts_lion", "targetname" ) )
+                {
+                    if ( isdefined( s_spot.springpad ) && s_spot != s_lion_spot && s_spot.springpad_buddy != s_lion_spot )
+                        replace_pts_putdown_trigs_create_for_spot( s_spot, level.players[i] );
+                }
+            }
+        }
+    }
+    //MODIFIED END
 }
 
 //[Maxis] Solo/3p: ball can be placed on an active tramplesteam without needing a tramplesteam on opposite spot. In 3p only if a ball is already flying.
 replace_pts_should_player_create_trigs( player )
 {
-	a_lion_spots = getstructarray( "pts_lion", "targetname" );
+    a_lion_spots = getstructarray( "pts_lion", "targetname" );
 
-	foreach ( s_lion_spot in a_lion_spots )
-	{
-		//MODIFIED: solo, or 3 players once a ball flies: no springpad needed on the opposite spot.
-		if ( isdefined( s_lion_spot.springpad ) && ( isdefined( s_lion_spot.springpad_buddy.springpad ) || ( ( level.starting_player_count == 1 || ( level.starting_player_count == 3 && flag( "pts_2_generator_1_started" ) ) ) ) ) )
-			replace_pts_putdown_trigs_create_for_spot( s_lion_spot, player );
-		//MODIFIED END
-	}
+    foreach ( s_lion_spot in a_lion_spots )
+    {
+        //MODIFIED: solo, or 3 players once a ball flies: no springpad needed on the opposite spot.
+        if ( isdefined( s_lion_spot.springpad ) && ( isdefined( s_lion_spot.springpad_buddy.springpad ) || ( ( level.starting_player_count == 1 || ( level.starting_player_count == 3 && flag( "pts_2_generator_1_started" ) ) ) ) ) )
+            replace_pts_putdown_trigs_create_for_spot( s_lion_spot, player );
+        //MODIFIED END
+    }
 }
 
 //[Maxis] Solo/3p: allow ball placement on tramplesteam without a receiving spot having a tramplesteam
 replace_pts_should_springpad_create_trigs( s_lion_spot )
 {
-	//MODIFIED: solo, or 3 players once a ball flies: no springpad needed on the opposite spot.
-	//Vanilla: if ( isdefined( s_lion_spot.springpad ) && isdefined( s_lion_spot.springpad_buddy.springpad ) )
-	if ( isdefined( s_lion_spot.springpad ) && isdefined( s_lion_spot.springpad_buddy ) && ( isdefined( s_lion_spot.springpad_buddy.springpad ) || ( level.starting_player_count == 1 || ( level.starting_player_count == 3 && flag( "pts_2_generator_1_started" ) ) ) ) )
-	//MODIFIED END
-	{
-		a_players = getplayers();
+    //MODIFIED: solo, or 3 players once a ball flies: no springpad needed on the opposite spot.
+    //Vanilla: if ( isdefined( s_lion_spot.springpad ) && isdefined( s_lion_spot.springpad_buddy.springpad ) )
+    if ( isdefined( s_lion_spot.springpad ) && isdefined( s_lion_spot.springpad_buddy ) && ( isdefined( s_lion_spot.springpad_buddy.springpad ) || ( level.starting_player_count == 1 || ( level.starting_player_count == 3 && flag( "pts_2_generator_1_started" ) ) ) ) )
+    //MODIFIED END
+    {
+        a_players = getplayers();
 
-		foreach ( player in a_players )
-		{
-			if ( isdefined( player.zm_sq_has_ball ) && player.zm_sq_has_ball )
-			{
-				//MODIFIED: the buddy spot gets a trigger only if it has a springpad.
-				replace_pts_putdown_trigs_create_for_spot( s_lion_spot, player );
+        foreach ( player in a_players )
+        {
+            if ( isdefined( player.zm_sq_has_ball ) && player.zm_sq_has_ball )
+            {
+                //MODIFIED: the buddy spot gets a trigger only if it has a springpad.
+                replace_pts_putdown_trigs_create_for_spot( s_lion_spot, player );
 
-				if ( isdefined( s_lion_spot.springpad_buddy.springpad ) )
-					replace_pts_putdown_trigs_create_for_spot( s_lion_spot.springpad_buddy, player );
-				//MODIFIED END
-			}
-		}
-	}
+                if ( isdefined( s_lion_spot.springpad_buddy.springpad ) )
+                    replace_pts_putdown_trigs_create_for_spot( s_lion_spot.springpad_buddy, player );
+                //MODIFIED END
+            }
+        }
+    }
 }
 
 //[Maxis] Picking up a ball lets you place a second ball on a tramplesteam set already flinging one
 replace_pts_putdown_trigs_create_for_spot( s_lion_spot, player )
 {
-	//MODIFIED: the ball check applies only with 4 players.
-	//Vanilla: if ( isdefined( s_lion_spot.which_ball ) || isdefined( s_lion_spot.springpad_buddy ) && isdefined( s_lion_spot.springpad_buddy.which_ball ) )
-	if ( level.starting_player_count >= 4  && ( isdefined( s_lion_spot.which_ball ) || isdefined( s_lion_spot.springpad_buddy ) && isdefined( s_lion_spot.springpad_buddy.which_ball ) ) )
-		return;
-	//MODIFIED END
+    //MODIFIED: the ball check applies only with 4 players.
+    //Vanilla: if ( isdefined( s_lion_spot.which_ball ) || isdefined( s_lion_spot.springpad_buddy ) && isdefined( s_lion_spot.springpad_buddy.which_ball ) )
+    if ( level.starting_player_count >= 4  && ( isdefined( s_lion_spot.which_ball ) || isdefined( s_lion_spot.springpad_buddy ) && isdefined( s_lion_spot.springpad_buddy.which_ball ) ) )
+        return;
+    //MODIFIED END
 
     t_place_ball = [[getfunction("maps/mp/zm_highrise_sq_pts", "sq_pts_create_use_trigger")]]( s_lion_spot.origin, 16, 70, &"ZM_HIGHRISE_SQ_PUTDOWN_BALL" );
-	player clientclaimtrigger( t_place_ball );
-	t_place_ball.owner = player;
+    player clientclaimtrigger( t_place_ball );
+    t_place_ball.owner = player;
     player thread[[getfunction("maps/mp/zm_highrise_sq_pts", "place_ball_think")]]( t_place_ball, s_lion_spot );
 
-	if ( !isdefined( s_lion_spot.pts_putdown_trigs ) )
-		s_lion_spot.pts_putdown_trigs = [];
+    if ( !isdefined( s_lion_spot.pts_putdown_trigs ) )
+        s_lion_spot.pts_putdown_trigs = [];
 
-	s_lion_spot.pts_putdown_trigs[player.characterindex] = t_place_ball;
+    s_lion_spot.pts_putdown_trigs[player.characterindex] = t_place_ball;
     level thread[[getfunction("maps/mp/zm_highrise_sq_pts", "pts_putdown_trigs_springpad_delete_watcher")]]( player, s_lion_spot );
 }
 
-/* =============================================================================================  */
-/*                                   BURIED FUNCTION OVERRIDES                                    */
-/* =============================================================================================  */
+/* ================================================ BURIED ================================================ */
 
 replace_are_all_players_in_time_bomb_volume( e_volume )
 {
-	//MODIFIED: every player in the game, not 4.
-	n_players_in_position = 0;
+    //MODIFIED: every player in the game, not 4.
+    n_players_in_position = 0;
     a_players = get_players();
-	foreach ( player in a_players )
-	{
-		if ( player istouching( e_volume ) ) n_players_in_position++;
-	}
+    foreach ( player in a_players )
+    {
+        if ( player istouching( e_volume ) ) n_players_in_position++;
+    }
 
-	return n_players_in_position == a_players.size;;
-	//MODIFIED END
+    return n_players_in_position == a_players.size;;
+    //MODIFIED END
 }
 
 replace_sq_bp_set_current_bulb( str_tag )
 {
-	level endon( "sq_bp_correct_button" );
-	level endon( "sq_bp_wrong_button" );
-	level endon( "sq_bp_timeout" );
+    level endon( "sq_bp_correct_button" );
+    level endon( "sq_bp_wrong_button" );
+    level endon( "sq_bp_timeout" );
 
-	if ( isdefined( level.m_sq_bp_active_light ) )
-		level.str_sq_bp_active_light = "";
+    if ( isdefined( level.m_sq_bp_active_light ) )
+        level.str_sq_bp_active_light = "";
 
     level.m_sq_bp_active_light = [[getfunction("maps/mp/zm_buried_sq_ip", "sq_bp_light_on")]]( str_tag, "yellow" );
-	level.str_sq_bp_active_light = str_tag;
+    level.str_sq_bp_active_light = str_tag;
 
-	//MODIFIED: no time limit for 1 or 2 players.
-	if ( level.starting_player_count > 2 )
-	{
-		wait 10;
-		level notify( "sq_bp_timeout" );
-	}
-	//MODIFIED END
+    //MODIFIED: no time limit for 1 or 2 players.
+    if ( level.starting_player_count > 2 )
+    {
+        wait 10;
+        level notify( "sq_bp_timeout" );
+    }
+    //MODIFIED END
 }
 
 replace_ctw_max_wisp_enery_watch()
@@ -2147,188 +2237,191 @@ replace_ctw_max_wisp_enery_watch()
 
 replace_ows_target_delete_timer()
 {
-	self endon( "death" );
-	wait 4;
-	self notify( "ows_target_timeout" );
-	//MODIFIED: the step fails once the allowed misses are used up.
-	level.misses_remaining--;
+    self endon( "death" );
+    wait 4;
+    self notify( "ows_target_timeout" );
+    //MODIFIED: the step fails once the allowed misses are used up.
+    level.misses_remaining--;
 
-	if ( level.misses_remaining < 0 )
-		flag_set( "sq_ows_target_missed" );
-	//MODIFIED END
+    if ( level.misses_remaining < 0 )
+        flag_set( "sq_ows_target_missed" );
+    //MODIFIED END
 }
 
 replace_ows_targets_start()
 {
-	n_cur_second = 0;
-	flag_clear( "sq_ows_target_missed" );
-	//MODIFIED: misses allowed for this run of the targets.
-	level.misses_remaining = sharpshooter_allowed_misses();
-	//MODIFIED END
+    n_cur_second = 0;
+    flag_clear( "sq_ows_target_missed" );
+    //MODIFIED: misses allowed for this run of the targets.
+    level.misses_remaining = sharpshooter_allowed_misses();
+    //MODIFIED END
     level thread[[getfunction("maps/mp/zm_buried_sq_ows", "sndsidequestowsmusic")]]();
-	a_sign_spots = getstructarray( "otw_target_spot", "script_noteworthy" );
+    a_sign_spots = getstructarray( "otw_target_spot", "script_noteworthy" );
 
-	while ( n_cur_second < 40 )
-	{
+    while ( n_cur_second < 40 )
+    {
         a_spawn_spots = [[getfunction("maps/mp/zm_buried_sq_ows", "ows_targets_get_cur_spots")]]( n_cur_second );
 
-		if ( isdefined( a_spawn_spots ) && a_spawn_spots.size > 0 )
+        if ( isdefined( a_spawn_spots ) && a_spawn_spots.size > 0 )
             [[getfunction("maps/mp/zm_buried_sq_ows", "ows_targets_spawn")]](a_spawn_spots);
 
-		wait 1;
-		n_cur_second++;
-	}
+        wait 1;
+        n_cur_second++;
+    }
 
-	if ( !flag( "sq_ows_target_missed" ) )
-	{
-		flag_set( "sq_ows_success" );
-		playsoundatposition( "zmb_sq_target_success", ( 0, 0, 0 ) );
-	}
-	else
-		playsoundatposition( "zmb_sq_target_fail", ( 0, 0, 0 ) );
+    if ( !flag( "sq_ows_target_missed" ) )
+    {
+        flag_set( "sq_ows_success" );
+        playsoundatposition( "zmb_sq_target_success", ( 0, 0, 0 ) );
+    }
+    else
+        playsoundatposition( "zmb_sq_target_fail", ( 0, 0, 0 ) );
 
-	level notify( "sndEndOWSMusic" );
+    level notify( "sndEndOWSMusic" );
 }
 
 sharpshooter_allowed_misses()
 {
     total_targets = 84;
-	switch ( level.starting_player_count )
-	{
-		case 1: return total_targets - 20;  //Candy Shop 20 targets
-		case 2: return total_targets - 39;  // + saloon 19 targets
-		default: return 0; //All targets
-	}
+    switch ( level.starting_player_count )
+    {
+        case 1: return total_targets - 20;  //Candy Shop 20 targets
+        case 2: return total_targets - 39;  // + saloon 19 targets
+        default: return 0; //All targets
+    }
 }
 
 //Super EE reward button
 replace_sq_metagame()
 {
-	level endon( "sq_metagame_player_connected" );
-	flag_wait( "sq_intro_vo_done" );
+    level endon( "sq_metagame_player_connected" );
+    flag_wait( "sq_intro_vo_done" );
 
-	if ( flag( "sq_started" ) )
-		level waittill( "buried_sidequest_achieved" );
+    if ( flag( "sq_started" ) )
+        level waittill( "buried_sidequest_achieved" );
 
     level thread[[getfunction("maps/mp/zm_buried_sq", "sq_metagame_turn_off_watcher")]]();
-	is_blue_on = 0;
-	is_orange_on = 0;
-	m_endgame_machine = getstruct( "sq_endgame_machine", "targetname" );
-	a_tags = [];
-	a_tags[0][0] = "TAG_LIGHT_1";
-	a_tags[0][1] = "TAG_LIGHT_2";
-	a_tags[0][2] = "TAG_LIGHT_3";
-	a_tags[1][0] = "TAG_LIGHT_4";
-	a_tags[1][1] = "TAG_LIGHT_5";
-	a_tags[1][2] = "TAG_LIGHT_6";
-	a_tags[2][0] = "TAG_LIGHT_7";
-	a_tags[2][1] = "TAG_LIGHT_8";
-	a_tags[2][2] = "TAG_LIGHT_9";
-	a_tags[3][0] = "TAG_LIGHT_10";
-	a_tags[3][1] = "TAG_LIGHT_11";
-	a_tags[3][2] = "TAG_LIGHT_12";
-	a_stat = [];
-	a_stat[0] = "sq_transit_last_completed";
-	a_stat[1] = "sq_highrise_last_completed";
-	a_stat[2] = "sq_buried_last_completed";
-	a_stat_nav = [];
-	a_stat_nav[0] = "navcard_applied_zm_transit";
-	a_stat_nav[1] = "navcard_applied_zm_highrise";
-	a_stat_nav[2] = "navcard_applied_zm_buried";
-	a_stat_nav_held = [];
-	a_stat_nav_held[0] = "navcard_applied_zm_transit";
-	a_stat_nav_held[1] = "navcard_applied_zm_highrise";
-	a_stat_nav_held[2] = "navcard_applied_zm_buried";
-	bulb_on = [];
-	bulb_on[0] = 0;
-	bulb_on[1] = 0;
-	bulb_on[2] = 0;
-	level.n_metagame_machine_lights_on = 0;
-	flag_wait( "start_zombie_round_logic" );
+    is_blue_on = 0;
+    is_orange_on = 0;
+    m_endgame_machine = getstruct( "sq_endgame_machine", "targetname" );
+    a_tags = [];
+    a_tags[0][0] = "TAG_LIGHT_1";
+    a_tags[0][1] = "TAG_LIGHT_2";
+    a_tags[0][2] = "TAG_LIGHT_3";
+    a_tags[1][0] = "TAG_LIGHT_4";
+    a_tags[1][1] = "TAG_LIGHT_5";
+    a_tags[1][2] = "TAG_LIGHT_6";
+    a_tags[2][0] = "TAG_LIGHT_7";
+    a_tags[2][1] = "TAG_LIGHT_8";
+    a_tags[2][2] = "TAG_LIGHT_9";
+    a_tags[3][0] = "TAG_LIGHT_10";
+    a_tags[3][1] = "TAG_LIGHT_11";
+    a_tags[3][2] = "TAG_LIGHT_12";
+    a_stat = [];
+    a_stat[0] = "sq_transit_last_completed";
+    a_stat[1] = "sq_highrise_last_completed";
+    a_stat[2] = "sq_buried_last_completed";
+    a_stat_nav = [];
+    a_stat_nav[0] = "navcard_applied_zm_transit";
+    a_stat_nav[1] = "navcard_applied_zm_highrise";
+    a_stat_nav[2] = "navcard_applied_zm_buried";
+    a_stat_nav_held = [];
+    a_stat_nav_held[0] = "navcard_applied_zm_transit";
+    a_stat_nav_held[1] = "navcard_applied_zm_highrise";
+    a_stat_nav_held[2] = "navcard_applied_zm_buried";
+    bulb_on = [];
+    bulb_on[0] = 0;
+    bulb_on[1] = 0;
+    bulb_on[2] = 0;
+    level.n_metagame_machine_lights_on = 0;
+    flag_wait( "start_zombie_round_logic" );
     [[getfunction("maps/mp/zm_buried_sq", "sq_metagame_clear_lights")]]();
-	players = get_players();
-	player_count = players.size;
+    players = get_players();
+    player_count = players.size;
 
-	for ( n_player = 0; n_player < player_count; n_player++ )
-	{
-		for ( n_stat = 0; n_stat < a_stat.size; n_stat++ )
-		{
-			if ( isdefined( players[n_player] ) )
-			{
-				n_stat_value = players[n_player] maps\mp\zombies\_zm_stats::get_global_stat( a_stat[n_stat] );
-				n_stat_nav_value = players[n_player] maps\mp\zombies\_zm_stats::get_global_stat( a_stat_nav[n_stat] );
-			}
+    for ( n_player = 0; n_player < player_count; n_player++ )
+    {
+        for ( n_stat = 0; n_stat < a_stat.size; n_stat++ )
+        {
+            if ( isdefined( players[n_player] ) )
+            {
+                n_stat_value = players[n_player] maps\mp\zombies\_zm_stats::get_global_stat( a_stat[n_stat] );
+                n_stat_nav_value = players[n_player] maps\mp\zombies\_zm_stats::get_global_stat( a_stat_nav[n_stat] );
+            }
 
-			if ( n_stat_value == 1 )
-			{
+            if ( n_stat_value == 1 )
+            {
                 m_endgame_machine [[getfunction("maps/mp/zm_buried_sq", "sq_metagame_machine_set_light")]]( n_player, n_stat, "sq_bulb_blue" );
-				is_blue_on = 1;
-			}
-			else if ( n_stat_value == 2 )
-			{
+                is_blue_on = 1;
+            }
+            else if ( n_stat_value == 2 )
+            {
                 m_endgame_machine [[getfunction("maps/mp/zm_buried_sq", "sq_metagame_machine_set_light")]]( n_player, n_stat, "sq_bulb_orange" );
-				is_orange_on = 1;
-			}
+                is_orange_on = 1;
+            }
 
-			if ( n_stat_nav_value )
-			{
-				level setclientfield( "buried_sq_egm_bulb_" + n_stat, 1 );
-				bulb_on[n_stat] = 1;
-			}
-		}
-	}
+            if ( n_stat_nav_value )
+            {
+                level setclientfield( "buried_sq_egm_bulb_" + n_stat, 1 );
+                bulb_on[n_stat] = 1;
+            }
+        }
+    }
 
-	//MODIFIED: 3 lights per player in the game, not 12.
-	//Vanilla: if ( level.n_metagame_machine_lights_on == 12 )
-	if ( level.n_metagame_machine_lights_on == player_count * 3 )
-	//MODIFIED END
-	{
-		if ( is_blue_on && is_orange_on )
-			return;
-		else if ( !bulb_on[0] || !bulb_on[1] || !bulb_on[2] )
-			return;
-	}
-	else
-		return;
+    //MODIFIED: 3 lights per player in the game, not 12.
+    //Vanilla: if ( level.n_metagame_machine_lights_on == 12 )
+    if ( level.n_metagame_machine_lights_on == player_count * 3 )
+    //MODIFIED END
+    {
+        if ( is_blue_on && is_orange_on )
+            return;
+        else if ( !bulb_on[0] || !bulb_on[1] || !bulb_on[2] )
+            return;
+    }
+    else
+        return;
 
-	m_endgame_machine.activate_trig = spawn( "trigger_radius", m_endgame_machine.origin, 0, 128, 72 );
-	m_endgame_machine.activate_trig waittill( "trigger" );
-	m_endgame_machine.activate_trig delete();
-	m_endgame_machine.activate_trig = undefined;
-	level setclientfield( "buried_sq_egm_animate", 1 );
-	m_endgame_machine.endgame_trig = spawn( "trigger_radius_use", m_endgame_machine.origin, 0, 16, 16 );
-	m_endgame_machine.endgame_trig setcursorhint( "HINT_NOICON" );
-	m_endgame_machine.endgame_trig sethintstring( &"ZM_BURIED_SQ_EGM_BUT" );
-	m_endgame_machine.endgame_trig triggerignoreteam();
-	m_endgame_machine.endgame_trig usetriggerrequirelookat();
-	m_endgame_machine.endgame_trig waittill( "trigger" );
-	m_endgame_machine.endgame_trig delete();
-	m_endgame_machine.endgame_trig = undefined;
+    m_endgame_machine.activate_trig = spawn( "trigger_radius", m_endgame_machine.origin, 0, 128, 72 );
+    m_endgame_machine.activate_trig waittill( "trigger" );
+    m_endgame_machine.activate_trig delete();
+    m_endgame_machine.activate_trig = undefined;
+    level setclientfield( "buried_sq_egm_animate", 1 );
+    m_endgame_machine.endgame_trig = spawn( "trigger_radius_use", m_endgame_machine.origin, 0, 16, 16 );
+    m_endgame_machine.endgame_trig setcursorhint( "HINT_NOICON" );
+    m_endgame_machine.endgame_trig sethintstring( &"ZM_BURIED_SQ_EGM_BUT" );
+    m_endgame_machine.endgame_trig triggerignoreteam();
+    m_endgame_machine.endgame_trig usetriggerrequirelookat();
+    m_endgame_machine.endgame_trig waittill( "trigger" );
+    m_endgame_machine.endgame_trig delete();
+    m_endgame_machine.endgame_trig = undefined;
     level thread[[getfunction("maps/mp/zm_buried_sq", "sq_metagame_clear_tower_pieces")]]();
-	playsoundatposition( "zmb_endgame_mach_button", m_endgame_machine.origin );
-	players = get_players();
+    playsoundatposition( "zmb_endgame_mach_button", m_endgame_machine.origin );
+    players = get_players();
 
-	foreach ( player in players )
-	{
-		for ( i = 0; i < a_stat.size; i++ )
-		{
-			player maps\mp\zombies\_zm_stats::set_global_stat( a_stat[i], 0 );
-			player maps\mp\zombies\_zm_stats::set_global_stat( a_stat_nav_held[i], 0 );
-			player maps\mp\zombies\_zm_stats::set_global_stat( a_stat_nav[i], 0 );
-		}
-	}
+    foreach ( player in players )
+    {
+        for ( i = 0; i < a_stat.size; i++ )
+        {
+            player maps\mp\zombies\_zm_stats::set_global_stat( a_stat[i], 0 );
+            player maps\mp\zombies\_zm_stats::set_global_stat( a_stat_nav_held[i], 0 );
+            player maps\mp\zombies\_zm_stats::set_global_stat( a_stat_nav[i], 0 );
+        }
+    }
 
     [[getfunction("maps/mp/zm_buried_sq", "sq_metagame_clear_lights")]]();
 
-	if ( is_orange_on )
-		level notify( "end_game_reward_starts_maxis" );
-	else
-		level notify( "end_game_reward_starts_richtofen" );
+    if ( is_orange_on )
+        level notify( "end_game_reward_starts_maxis" );
+    else
+        level notify( "end_game_reward_starts_richtofen" );
 }
 
-/* =============================================================================================  */
-/*                                   FOV DESPAWN CLAMPING                                         */
-/* =============================================================================================  */
+/*
+ ************************************************************************************************************
+ ******************************************* FOV DESPAWN CLAMPING *******************************************
+ ************************************************************************************************************
+ Zombie despawn and faller checks use the FOV clamped to 65-90, so a high FOV gives no advantage
+*/
 
 fov_clamp()
 {
