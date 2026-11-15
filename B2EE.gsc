@@ -20,7 +20,8 @@
 #define COL_VARIABLE "^8"
 #define COL_GREY "^9"
 #define SUPER_Y_INCREMENT 305
-#define SUPER_EMP_LIGHTS 2 //lamp posts the Richtofen EMP step needs in Super mode (vanilla 4)
+#define SUPER_EMP_LIGHTS 2 //lamp posts the Richtofen EMP step needs in Super mode with 2emp on (vanilla 4)
+#define VANILLA_EMP_LIGHTS 4
 #define TIMER_Y_INCREMENT 16
 #define TIMER_X_OFFSET 2
 #define HUD_SORT 2000 //B2EE HUD draws over the game's own HUD (end screen background is sort 100)
@@ -129,6 +130,7 @@ setup_start_data()
     level.non_first_super_map = false;
     flag_wait("initial_players_connected");
     if(IS_VICTIS && level.B2EE_SUPER_TIMING) iprintln("Super EE timing ^2enabled");
+    if(level.B2EE_SUPER_TIMING && IS_TRANZIT && IS_SOLO && getdvarint("EE_madeup") && int(level.B2EE_CFG["super_2emp"])) iprintln("Super TranZit 2 EMPs ^2enabled");
     level.non_first_super_map = level.B2EE_SUPER_TIMING && (IS_DIE_RISE || IS_BURIED) && fs_testfile(SUPER_TIME_FILE);
 
     if(level.non_first_super_map)
@@ -254,6 +256,7 @@ init_default_config()
     level.B2EE_CFG["show_stats"]        = 1;
 
     level.B2EE_CFG["super_timing"]      = 0;
+    level.B2EE_CFG["super_2emp"]        = 1;
 
     level.B2EE_CFG["color_per_map"]     = 0;
     defaults = color_defaults();
@@ -335,6 +338,7 @@ init_chat_commands()
     register_chat("anticheat", ::chat_anticheat);
     register_chat("madeup", ::chat_madeup);
     register_chat("super", ::chat_super);
+    register_chat("2emp", ::chat_2emp);
     register_chat("color", ::chat_color);
     register_chat("stats", ::chat_stats);
     register_chat("timer", ::chat_timer);
@@ -379,6 +383,14 @@ chat_madeup(args)
 chat_super(args)
 {
     iprintln("Super timing " + status_txt(toggle_cfg_setting("super_timing")));
+}
+
+// Super TranZit Richtofen EMP: 2 lamp posts instead of 4. Read live by the Super copy of richtofen_sidequest_c,
+// which is only installed on solo TranZit loaded with Super timing and madeup on.
+chat_2emp(args)
+{
+    iprintln("Super TranZit 2 EMPs " + status_txt(toggle_cfg_setting("super_2emp")));
+    if(!level.B2EE_SUPER_TIMING || !IS_TRANZIT || !getdvarint("EE_madeup")) iprintln("Applies to solo TranZit loaded with ^3super^7 and ^3madeup^7 on");
 }
 
 chat_stats(args)
@@ -1914,7 +1926,14 @@ replace_get_how_many_progressed_from( story, a, b )
     return 0;
 }
 
-//[Richtofen] Super mode: EMP step completes after SUPER_EMP_LIGHTS lamp posts instead of 4
+//Lamp posts the Super EMP step needs, read at each lamp so the 2emp command applies at once
+super_emp_lights()
+{
+    if(int(level.B2EE_CFG["super_2emp"])) return SUPER_EMP_LIGHTS;
+    return VANILLA_EMP_LIGHTS;
+}
+
+//[Richtofen] Super mode: EMP step completes after SUPER_EMP_LIGHTS lamp posts instead of 4 (2emp on), else vanilla
 replace_richtofen_sidequest_c()
 {
     level endon( "power_off" );
@@ -1937,9 +1956,9 @@ replace_richtofen_sidequest_c()
         level.sq_richtofen_c_screecher_lights[level.sq_richtofen_c_screecher_lights.size] = screecher_zone;
         level.sq_progress["rich"]["C_screecher_light"]++;
 
-        //MODIFIED: SUPER_EMP_LIGHTS lamps, not 4.
+        //MODIFIED: super_emp_lights() lamps (2 with 2emp on), not 4.
         //Vanilla: if ( level.sq_progress["rich"]["C_screecher_light"] >= 4 )
-        if ( level.sq_progress["rich"]["C_screecher_light"] >= SUPER_EMP_LIGHTS )
+        if ( level.sq_progress["rich"]["C_screecher_light"] >= super_emp_lights() )
             break;
         //MODIFIED END
 
@@ -1965,9 +1984,9 @@ super_check_for_richtofen_c_failure()
         level.checking_for_richtofen_c_failure = 1;
         wait 5;
 
-        //MODIFIED: SUPER_EMP_LIGHTS lamps, not 4.
+        //MODIFIED: super_emp_lights() lamps (2 with 2emp on), not 4.
         //Vanilla: if ( level.sq_progress["rich"]["C_screecher_light"] < 4 )
-        if ( level.sq_progress["rich"]["C_screecher_light"] < SUPER_EMP_LIGHTS )
+        if ( level.sq_progress["rich"]["C_screecher_light"] < super_emp_lights() )
         //MODIFIED END
         {
             level thread [[getfunction("maps/mp/zm_transit_sq", "richtofensay")]]( "vox_zmba_sidequest_3emp_mag_0" );
