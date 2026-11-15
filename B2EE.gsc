@@ -748,9 +748,7 @@ wait_for_split(split)
 
         case "boxes":
             waittillframeend;
-            while(level.n_soul_boxes_completed < 4) poll_frame();
-            //split 4.3 s after the frame the fourth box filled. A wait started at frame end resumes a frame late.
-            wait 4.25;
+            while(level._challenges.s_team.n_completed < 1) poll_frame();
             break;
 
         case "staff_1":
