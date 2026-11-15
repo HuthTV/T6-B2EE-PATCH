@@ -1,5 +1,6 @@
 #define B2EE_VER "1.0-dev" //"1.0" only in the release commit
 #define CFG_FILE "B2EE/B2EE.cfg"
+#define SPEED_CFG_PREFIX "hud_speed_"
 #define TIMER_FILE "B2EE/B2EE.dat"
 #define SUPER_TIME_FILE "B2EE/B2EE_super.dat"
 #define STATS_FILE "B2EE/B2EE.stats"
@@ -115,7 +116,7 @@ on_player_connect()
     {
         level waittill("connected", player);
         player thread on_player_spawned();
-        if(int(level.B2EE_CFG["hud_speed"]) == 1) player thread speedometer();
+        if(player speedometer_enabled()) player thread speedometer();
     }
 }
 
@@ -362,100 +363,131 @@ draw_client_split( index )
 handle_chat_commands()
 {
     flag_wait("initial_blackscreen_passed");
-
+    init_chat_commands();
     while(true)
     {
         level waittill("say", message, player);
         args = strtok(tolower(message), " ");
+        if(!args.size || !isdefined(level.B2EE_CHAT[args[0]])) continue;
 
-        switch(args[0])
+        cmd = level.B2EE_CHAT[args[0]];
+        if(cmd.host_only && !player ishost())
         {
-            case "anticheat":
-                status = !getdvarint("EE_anticheat");
-                setdvar("EE_anticheat", status);
-                iprintln("Anticheat " + (status ? "^2enabled" : "^1disabled"));
-                break;
-
-            case "madeup":
-                status = !getdvarint("EE_madeup");
-                setdvar("EE_madeup", status);
-                iprintln("Madeup scripts " + (status ? "^2enabled" : "^1disabled"));
-                break;
-
-            case "super":
-                status = toggle_cfg_setting("super_timing");
-                iprintln("Super timing " + (status ? "^2enabled" : "^1disabled"));
-                break;
-
-            case "stats":
-                status = toggle_cfg_setting("show_stats");
-                iprintln("Display stats " + (status ? "^2enabled" : "^1disabled"));
-                break;
-
-            case "timer":
-                status = toggle_cfg_setting("hud_timer");
-                iprintln("HUD Timer " + (status ? "^2enabled" : "^1disabled") + "^7 - use ^3fast_restart");
-                break;
-
-            case "speed":
-                status = toggle_cfg_setting("hud_speed");
-                speed_active = isdefined(player.speedometer);
-
-                if(speed_active)
-                {
-                    player notify( "kill_speedometer" );
-                    player.speedometer destroy();
-                }
-                else
-                {
-                    player thread speedometer();
-                }
-
-                player iprintln("Speedometer - " + (speed_active ? "^1disabled" : "^2enabled"));
-                break;
-
-            case "restore":
-                if(player ishost())
-                {
-                    init_default_config();
-                    write_config();
-                    player iprintln("Settings restored to default");
-                }
-                else
-                {
-                    player iprintln("Host only command");
-                }
-                break;
-            
-            case "fridge":
-                if(!isdefined(args[1]))
-                {
-                    player iprintln("Usage: ^3fridge <weapon>");
-                    break;
-                }
-
-                gun = args[1];
-                result = fridge_validation_error(gun);
-                if(result == "")
-                {
-                    map = level.script;
-                    if(int(level.B2EE_CFG["super_timing"])) map = "super";
-                    write_cfg_setting(map + "_fridge_" + player.name, gun);
-                    player iprintln("Set [" + map + "] fridge: ^3" + gun);
-                }
-                else
-                {
-                    player iprintln("Fridge: " + result);
-                }   
-                break;
-
-            case "r":
-            case "restart":
-            case "fast_restart":
-                map_restart();
-                break;
+            player iprintln("Host only command");
+            continue;
         }
+        player [[cmd.callback]](args);
     }
+}
+
+// Chat callbacks run on the player who typed the command, args[0] is the command
+init_chat_commands()
+{
+    level.B2EE_CHAT = [];
+    register_chat("anticheat", ::chat_anticheat);
+    register_chat("madeup", ::chat_madeup);
+    register_chat("super", ::chat_super);
+    register_chat("stats", ::chat_stats);
+    register_chat("timer", ::chat_timer);
+    register_chat("speed", ::chat_speed);
+    register_chat("restore", ::chat_restore, true);
+    register_chat("fridge", ::chat_fridge);
+    register_chat("r", ::chat_restart);
+    register_chat("restart", ::chat_restart);
+    register_chat("fast_restart", ::chat_restart);
+}
+
+register_chat(name, callback, host_only)
+{
+    cmd = spawnstruct();
+    cmd.callback = callback;
+    cmd.host_only = is_true(host_only);
+    level.B2EE_CHAT[name] = cmd;
+}
+
+status_txt(status)
+{
+    return status ? "^2enabled" : "^1disabled";
+}
+
+toggle_dvar(dvar)
+{
+    status = !getdvarint(dvar);
+    setdvar(dvar, status);
+    return status;
+}
+
+chat_anticheat(args)
+{
+    iprintln("Anticheat " + status_txt(toggle_dvar("EE_anticheat")));
+}
+
+chat_madeup(args)
+{
+    iprintln("Madeup scripts " + status_txt(toggle_dvar("EE_madeup")));
+}
+
+chat_super(args)
+{
+    iprintln("Super timing " + status_txt(toggle_cfg_setting("super_timing")));
+}
+
+chat_stats(args)
+{
+    iprintln("Display stats " + status_txt(toggle_cfg_setting("show_stats")));
+}
+
+chat_timer(args)
+{
+    iprintln("HUD Timer " + status_txt(toggle_cfg_setting("hud_timer")) + "^7 - use ^3fast_restart");
+}
+
+// speed toggles, speed 0 or speed 1 sets. Saved per player.
+chat_speed(args)
+{
+    status = !self speedometer_enabled();
+    if(isdefined(args[1])) status = args[1] != "0";
+    write_cfg_setting(SPEED_CFG_PREFIX + self.name, status);
+
+    self notify("kill_speedometer");
+    if(isdefined(self.speedometer)) self.speedometer destroy();
+    if(status) self thread speedometer();
+
+    self iprintln("Speedometer " + status_txt(status));
+}
+
+chat_restore(args)
+{
+    init_default_config();
+    write_config();
+    self iprintln("Settings restored to default");
+}
+
+chat_fridge(args)
+{
+    if(!isdefined(args[1]))
+    {
+        self iprintln("Usage: ^3fridge <weapon>");
+        return;
+    }
+
+    gun = args[1];
+    result = fridge_validation_error(gun);
+    if(result != "")
+    {
+        self iprintln("Fridge: " + result);
+        return;
+    }
+
+    map = level.script;
+    if(int(level.B2EE_CFG["super_timing"])) map = "super";
+    write_cfg_setting(map + "_fridge_" + self.name, gun);
+    self iprintln("Set [" + map + "] fridge: ^3" + gun);
+}
+
+chat_restart(args)
+{
+    map_restart();
 }
 
 toggle_cfg_setting(key)
@@ -472,8 +504,16 @@ write_cfg_setting(setting, key)
     write_config();
 }
 
+// Off only when this player's cfg key says so
+speedometer_enabled()
+{
+    key = SPEED_CFG_PREFIX + self.name;
+    return !isdefined(level.B2EE_CFG[key]) || int(level.B2EE_CFG[key]);
+}
+
 speedometer()
 {
+    self endon("disconnect");
     self endon("kill_speedometer");
     flag_wait("timer_start");
 
@@ -1208,7 +1248,6 @@ init_default_config()
 {
     level.B2EE_CFG = [];
     level.B2EE_CFG["hud_timer"]         = 1;
-    level.B2EE_CFG["hud_speed"]         = 1;
     level.B2EE_CFG["show_stats"]        = 1;
 
     level.B2EE_CFG["super_timing"]      = 0;
