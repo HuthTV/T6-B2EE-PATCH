@@ -1,6 +1,10 @@
 #define B2EE_VER "1.0-dev" //"1.0" only in the release commit
 #define CFG_FILE "B2EE/B2EE.cfg"
 #define SPEED_CFG_PREFIX "hud_speed_"
+#define COLOR_CFG_PREFIX "color_"
+#define COLOR_USAGE "Usage: ^3color <slot> <r> <g> <b> [a]^7 (0-255), ^3color <slot> #rrggbb[aa]^7, ^3color <slot> reset^7, ^3color reset^7, ^3color map"
+#define DIGITS "0123456789"
+#define HEX_DIGITS "0123456789abcdef"
 #define TIMER_FILE "B2EE/B2EE.dat"
 #define SUPER_TIME_FILE "B2EE/B2EE_super.dat"
 #define STATS_FILE "B2EE/B2EE.stats"
@@ -32,9 +36,6 @@
 #define IS_ORIGINS (level.script == "zm_tomb")
 #define IS_TRANZIT (level.script == "zm_transit")
 #define IS_SOLO (level.players.size == 1)
-#define TIMER_LABEL_COLOR (1, 0.2, 0.2)
-#define TIMER_ACTIVE_COLOR (1, 1, 1)
-#define TIMER_COMPLETE_COLOR (0.75, 0.75, 0.75)
 #define COLOR_TXT(__txt, __color) __color + __txt + COL_WHITE
 #define FS_WRITE_CLOSE(path, data) owc_handle = fs_fopen(path, "write"); fs_write(owc_handle, data); fs_fclose(owc_handle)
 #define FS_READ_CLOSE(path, data) orc_handle = fs_fopen(path, "read"); data = fs_read(orc_handle); fs_fclose(orc_handle)
@@ -55,6 +56,7 @@ init()
         read_config();  //read cfg file if exists
     else
         write_config(); //create default cfg file
+    load_colors();
 
     flag_init("timer_end");
     flag_init("timer_start");
@@ -179,10 +181,10 @@ get_graphic_content_as_txt()
 super_timer()
 {
     self.label_hud = newhudelem();
-    self.label_hud draw_split_element(TIMER_X_OFFSET, SUPER_Y_INCREMENT, TIMER_LABEL_COLOR);
+    self.label_hud draw_split_element(TIMER_X_OFFSET, SUPER_Y_INCREMENT, "split");
     self.label_hud setTextUnlimited("Total");
     self.timer = newhudelem();
-    self.timer draw_split_element(label_time_x("Total"), SUPER_Y_INCREMENT, TIMER_ACTIVE_COLOR);
+    self.timer draw_split_element(label_time_x("Total"), SUPER_Y_INCREMENT, "time");
 
     flag_wait("timer_start");
     while(!flag("game_over"))
@@ -193,7 +195,7 @@ super_timer()
         if(isdefined(level.B2EE_FINAL_TIME)) break;
         wait 0.05;
     }
-    if(IS_BURIED && isdefined(level.B2EE_FINAL_TIME)) self.timer.color = TIMER_COMPLETE_COLOR;
+    if(IS_BURIED && isdefined(level.B2EE_FINAL_TIME)) self.timer set_hud_color("timedone");
 }
 
 setup_start_data()
@@ -319,7 +321,8 @@ process_split()
         self.label_hud setTextUnlimited(self.split_label); //Tranzit branch renames its split
         self.timer.x = label_time_x(self.split_label);
         self update_split_hud(self.completed_time);
-        self.timer.color = TIMER_COMPLETE_COLOR;
+        self.label_hud set_hud_color("splitdone");
+        self.timer set_hud_color("timedone");
     }
 }
 
@@ -347,13 +350,13 @@ draw_client_split( index )
 {
     y = level.B2EE_Y_OFFSET + (index * TIMER_Y_INCREMENT);
     self.label_hud = newhudelem();
-    self.label_hud draw_split_element(TIMER_X_OFFSET, y, TIMER_LABEL_COLOR);
+    self.label_hud draw_split_element(TIMER_X_OFFSET, y, "split");
     self.label_hud settext(self.split_label);
     self.timer = newhudelem();
-    self.timer draw_split_element(label_time_x(self.split_label), y, TIMER_ACTIVE_COLOR);
+    self.timer draw_split_element(label_time_x(self.split_label), y, "time");
 }
 
-draw_split_element( x, y, color )
+draw_split_element( x, y, color_slot )
 {
     self.foreground = 1; // drawn in the top pass, over end_game's foreground black background (_zm.gsc player_intermission, sort 100)
     self.sort = HUD_SORT;
@@ -365,8 +368,7 @@ draw_split_element( x, y, color )
     self.y = y;
     self.fontscale = TIMER_FONT_SCALE;
     self.hidewheninmenu = 0;
-    self.alpha = 0.8;
-    self.color = color;
+    self set_hud_color(color_slot);
 }
 
 // Places the time right after its label, using the font's letter widths
@@ -417,6 +419,7 @@ init_chat_commands()
     register_chat("anticheat", ::chat_anticheat);
     register_chat("madeup", ::chat_madeup);
     register_chat("super", ::chat_super);
+    register_chat("color", ::chat_color);
     register_chat("stats", ::chat_stats);
     register_chat("timer", ::chat_timer);
     register_chat("speed", ::chat_speed);
@@ -490,7 +493,89 @@ chat_restore(args)
 {
     init_default_config();
     write_config();
+    load_colors();
     self iprintln("Settings restored to default");
+}
+
+// color: current values. color reset: every slot to default. color <slot>: that slot.
+// color <slot> <r> <g> <b> [a] or #rrggbb[aa]: set, alpha kept when left out. color <slot> reset: that slot to default.
+// color map: colors shared by every map, or saved per map (a map with none saved shows the shared ones).
+// Numbers below 0 become 0, above 255 become 255. Anything malformed changes nothing.
+chat_color(args)
+{
+    if(args.size == 1)
+    {
+        self iprintln("Colors: " + color_scope_text());
+        self iprintln("split " + color_hex_text("split") + "  splitdone " + color_hex_text("splitdone") + "  time " + color_hex_text("time") + "  timedone " + color_hex_text("timedone"));
+        self iprintln("speedlow " + color_hex_text("speedlow") + "  speedmid " + color_hex_text("speedmid") + "  speedhigh " + color_hex_text("speedhigh"));
+        return;
+    }
+
+    if(args[1] == "map" && args.size == 2)
+    {
+        level.B2EE_CFG["color_per_map"] = !int(level.B2EE_CFG["color_per_map"]);
+        save_colors();
+        self iprintln("Colors: " + color_scope_text());
+        return;
+    }
+
+    if(args[1] == "reset")
+    {
+        if(args.size != 2)
+        {
+            self iprintln(COLOR_USAGE);
+            return;
+        }
+        defaults = color_defaults();
+        foreach(slot in getarraykeys(defaults))
+            level.B2EE_CFG[color_key(slot)] = defaults[slot];
+        save_colors();
+        self iprintln("Colors reset (" + color_scope_text() + ")");
+        return;
+    }
+
+    slot = args[1];
+    if(!isdefined(level.B2EE_COLOR[slot]))
+    {
+        self iprintln("Color: unknown slot ^3" + slot + "^7, use split, splitdone, time, timedone, speedlow, speedmid, speedhigh");
+        return;
+    }
+
+    if(args.size == 2)
+    {
+        c = level.B2EE_COLOR[slot];
+        self iprintln(slot + " " + color_hex_text(slot) + " (" + c[0] + "," + c[1] + "," + c[2] + "," + c[3] + ", " + color_scope_text() + ")");
+        return;
+    }
+
+    if(args.size == 3 && args[2] == "reset")
+    {
+        defaults = color_defaults();
+        level.B2EE_CFG[color_key(slot)] = defaults[slot];
+        save_colors();
+        self iprintln(slot + " reset to " + color_hex_text(slot));
+        return;
+    }
+
+    tokens = [];
+    for(i = 2; i < args.size; i++)
+    {
+        foreach(token in strtok(args[i], ","))
+            tokens[tokens.size] = token;
+    }
+
+    values = parse_color(tokens);
+    if(!isdefined(values))
+    {
+        self iprintln("Color: bad value");
+        self iprintln(COLOR_USAGE);
+        return;
+    }
+    if(values.size == 3) values[3] = level.B2EE_COLOR[slot][3];
+
+    level.B2EE_CFG[color_key(slot)] = values[0] + "," + values[1] + "," + values[2] + "," + values[3];
+    save_colors();
+    self iprintln(slot + " set to " + color_hex_text(slot));
 }
 
 chat_fridge(args)
@@ -587,18 +672,23 @@ set_speedometer_color()
     ratio = (velocity - min_speed) / (max_speed - min_speed);
     ratio = max(0, min(1, ratio));
 
+    //low -> mid -> high color slots, glow 0.7 x the color
     if (ratio < 0.5)
     {
+        from = "speedlow";
+        to = "speedmid";
         rt = ratio / 0.5;
-        self.speedometer.color = (0.6 + 0.4 * rt, 1.0, 0.6); // green -> yellow
-        self.speedometer.glowcolor = (0.4 + 0.3 * rt, 0.7, 0.4);
     }
     else
     {
+        from = "speedmid";
+        to = "speedhigh";
         rt = (ratio - 0.5) / 0.5;
-        self.speedometer.color = (1.0, 1.0 - 0.8 * rt, 0.6 - 0.6 * rt); // yellow -> red
-        self.speedometer.glowcolor = (0.7, 0.7 - 0.6 * rt, 0.4 - 0.4 * rt);
     }
+    color = color_vector(from) + (color_vector(to) - color_vector(from)) * rt;
+    self.speedometer.color = color;
+    self.speedometer.glowcolor = color * 0.7;
+    self.speedometer.alpha = color_alpha(from) + (color_alpha(to) - color_alpha(from)) * rt;
 }
 
 timer_start_wait()
@@ -1281,6 +1371,204 @@ init_default_config()
     level.B2EE_CFG["show_stats"]        = 1;
 
     level.B2EE_CFG["super_timing"]      = 0;
+
+    level.B2EE_CFG["color_per_map"]     = 0;
+    defaults = color_defaults();
+    foreach(slot in getarraykeys(defaults))
+        level.B2EE_CFG[COLOR_CFG_PREFIX + slot] = defaults[slot];
+}
+
+// The cfg key a slot is read from and saved to: color_<slot>, or color_<map>_<slot> with colors per map
+color_key(slot)
+{
+    if(isdefined(level.B2EE_CFG["color_per_map"]) && int(level.B2EE_CFG["color_per_map"])) return COLOR_CFG_PREFIX + level.script + "_" + slot;
+    return COLOR_CFG_PREFIX + slot;
+}
+
+color_scope_text()
+{
+    if(color_key("split") == COLOR_CFG_PREFIX + "split") return "map wide";
+    return "per map (" + level.script + ")";
+}
+
+// HUD colors as saved in the cfg: "r,g,b,a", each 0-255 (the HUD takes value / 255)
+color_defaults()
+{
+    defaults = [];
+    defaults["split"]     = "255,51,51,204";
+    defaults["splitdone"] = "255,51,51,204";
+    defaults["time"]      = "255,255,255,204";
+    defaults["timedone"]  = "191,191,191,204";
+    defaults["speedlow"]  = "153,255,153,204";
+    defaults["speedmid"]  = "255,255,153,204";
+    defaults["speedhigh"] = "255,51,0,204";
+    return defaults;
+}
+
+// level.B2EE_COLOR[slot] = array(r, g, b, a) from the cfg. Per map, a slot this map has not saved shows the shared value.
+// A saved value that is not four numbers 0-255 is replaced by the default.
+load_colors()
+{
+    level.B2EE_COLOR = [];
+    defaults = color_defaults();
+    foreach(slot in getarraykeys(defaults))
+    {
+        key = color_key(slot);
+        if(!isdefined(level.B2EE_CFG[key])) key = COLOR_CFG_PREFIX + slot;
+        values = undefined;
+        if(isdefined(level.B2EE_CFG[key])) values = parse_saved_color("" + level.B2EE_CFG[key]);
+        if(!isdefined(values))
+        {
+            values = parse_saved_color(defaults[slot]);
+            level.B2EE_CFG[key] = defaults[slot];
+        }
+        level.B2EE_COLOR[slot] = values;
+    }
+}
+
+save_colors()
+{
+    write_config();
+    load_colors();
+    apply_colors();
+}
+
+parse_saved_color(text)
+{
+    parts = strtok(text, ",");
+    if(parts.size != 4) return undefined;
+    values = [];
+    foreach(part in parts)
+    {
+        if(!is_digits(part) || part.size > 3 || int(part) > 255) return undefined;
+        values[values.size] = int(part);
+    }
+    return values;
+}
+
+// Chat values: three or four numbers, or one #rrggbb / #rrggbbaa. Returns 3 or 4 values 0-255, undefined if malformed.
+parse_color(tokens)
+{
+    if(tokens.size == 1 && tokens[0][0] == "#") return parse_hex_color(tokens[0]);
+    if(tokens.size != 3 && tokens.size != 4) return undefined;
+
+    values = [];
+    foreach(token in tokens)
+    {
+        value = parse_color_number(token);
+        if(!isdefined(value)) return undefined;
+        values[values.size] = value;
+    }
+    return values;
+}
+
+// Digits with an optional leading minus. Negative becomes 0, above 255 becomes 255.
+parse_color_number(token)
+{
+    negative = token[0] == "-";
+    digits = token;
+    if(negative) digits = getsubstr(token, 1);
+    if(!is_digits(digits)) return undefined;
+    if(negative) return 0;
+
+    value = 0;
+    for(i = 0; i < digits.size; i++)
+    {
+        value = value * 10 + char_index(DIGITS, digits[i]);
+        if(value > 255) return 255;
+    }
+    return value;
+}
+
+// Chat is lowercased before it gets here, so only lowercase hex digits are checked
+parse_hex_color(token)
+{
+    if(token.size != 7 && token.size != 9) return undefined;
+    values = [];
+    for(i = 1; i < token.size; i += 2)
+    {
+        high = char_index(HEX_DIGITS, token[i]);
+        low = char_index(HEX_DIGITS, token[i + 1]);
+        if(high < 0 || low < 0) return undefined;
+        values[values.size] = high * 16 + low;
+    }
+    return values;
+}
+
+is_digits(text)
+{
+    if(text.size == 0) return false;
+    for(i = 0; i < text.size; i++)
+    {
+        if(char_index(DIGITS, text[i]) < 0) return false;
+    }
+    return true;
+}
+
+char_index(chars, char)
+{
+    for(i = 0; i < chars.size; i++)
+    {
+        if(chars[i] == char) return i;
+    }
+    return -1;
+}
+
+color_hex_text(slot)
+{
+    text = "#";
+    foreach(value in level.B2EE_COLOR[slot])
+        text += getsubstr(HEX_DIGITS, int(value / 16), int(value / 16) + 1) + getsubstr(HEX_DIGITS, value % 16, value % 16 + 1);
+    return text;
+}
+
+color_vector(slot)
+{
+    c = level.B2EE_COLOR[slot];
+    return (c[0] / 255.0, c[1] / 255.0, c[2] / 255.0);
+}
+
+color_alpha(slot)
+{
+    return level.B2EE_COLOR[slot][3] / 255.0;
+}
+
+// self = a hud element
+set_hud_color(slot)
+{
+    self.color = color_vector(slot);
+    self.alpha = color_alpha(slot);
+}
+
+// Recolors every split row at once: rows done take the done slots
+apply_colors()
+{
+    if(isdefined(level.B2EE_SPLIT))
+    {
+        foreach(split in level.B2EE_SPLIT)
+        {
+            if(!isdefined(split.label_hud)) continue;
+            done = isdefined(split.completed_time);
+            if(done)
+            {
+                split.label_hud set_hud_color("splitdone");
+                split.timer set_hud_color("timedone");
+            }
+            else
+            {
+                split.label_hud set_hud_color("split");
+                split.timer set_hud_color("time");
+            }
+        }
+    }
+
+    hud = level.B2EE_SUPER_HUD;
+    if(isdefined(hud) && isdefined(hud.label_hud))
+    {
+        hud.label_hud set_hud_color("split");
+        if(IS_BURIED && isdefined(level.B2EE_FINAL_TIME)) hud.timer set_hud_color("timedone");
+        else hud.timer set_hud_color("time");
+    }
 }
 
 read_config()
