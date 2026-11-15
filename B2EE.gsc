@@ -21,14 +21,20 @@
 #define SUPER_EMP_LIGHTS 2 //lamp posts the Richtofen EMP step needs in Super mode (vanilla 4)
 #define TIMER_Y_INCREMENT 16
 #define TIMER_X_OFFSET 2
+#define HUD_SORT 2000 //B2EE HUD draws over the game's own HUD (end screen background is sort 100)
+#define TIMER_FONT_SCALE 1.4
+#define TIMER_LABEL_GAP 3
+#define GLYPH_CHARS " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/-."
+#define GLYPH_DX "8,18,19,19,19,16,15,19,19,8,17,17,15,22,19,19,18,21,19,18,17,19,18,25,18,18,16,17,17,17,17,17,12,17,17,8,8,15,8,25,17,17,17,17,15,16,11,17,16,22,16,16,14,19,9,17,19,19,18,19,17,19,18,18,12,7"
 #define IS_MOB (level.script == "zm_prison")
 #define IS_DIE_RISE (level.script == "zm_highrise")
 #define IS_BURIED (level.script == "zm_buried")
 #define IS_ORIGINS (level.script == "zm_tomb")
 #define IS_TRANZIT (level.script == "zm_transit")
 #define IS_SOLO (level.players.size == 1)
-#define TIMER_ACTIVE_COLOR (0.99, 0.91, 0.99)
-#define TIMER_COMPLETE_COLOR (0.99, 0.58, 0.99)
+#define TIMER_LABEL_COLOR (1, 0.2, 0.2)
+#define TIMER_ACTIVE_COLOR (1, 1, 1)
+#define TIMER_COMPLETE_COLOR (0.75, 0.75, 0.75)
 #define COLOR_TXT(__txt, __color) __color + __txt + COL_WHITE
 #define FS_WRITE_CLOSE(path, data) owc_handle = fs_fopen(path, "write"); fs_write(owc_handle, data); fs_fclose(owc_handle)
 #define FS_READ_CLOSE(path, data) orc_handle = fs_fopen(path, "read"); data = fs_read(orc_handle); fs_fclose(orc_handle)
@@ -89,14 +95,13 @@ init()
 
     if((level.B2EE_HUD) && level.non_first_super_map)
     {
-        level.B2EE_SUPER_HUD = newhudelem();
+        level.B2EE_SUPER_HUD = spawnstruct();
         level.B2EE_SUPER_HUD thread super_timer();
     }
 
     for(split = 0; split < level.B2EE_SPLIT_LIST.size; split++)
     {
         level.B2EE_SPLIT[split] = spawnstruct();
-        if(level.B2EE_HUD) level.B2EE_SPLIT[split].timer = newhudelem();
         level.B2EE_SPLIT[split] process_split();
         wait 0.05;
     }
@@ -173,30 +178,22 @@ get_graphic_content_as_txt()
 
 super_timer()
 {
-    self.sort = 2000;
-    self.alignx = "left";
-    self.aligny = "top";
-    self.horzalign = "user_left"; // user_left respects aspect ratio
-    self.vertalign = "top";
-    self.x = TIMER_X_OFFSET;
-    self.y = SUPER_Y_INCREMENT;
-    self.fontscale = 1.4;
-    self.hidewheninmenu = 0;
-    self.alpha = 0.8;
-    self.color = TIMER_ACTIVE_COLOR;
+    self.label_hud = newhudelem();
+    self.label_hud draw_split_element(TIMER_X_OFFSET, SUPER_Y_INCREMENT, TIMER_LABEL_COLOR);
+    self.label_hud setTextUnlimited("Total");
+    self.timer = newhudelem();
+    self.timer draw_split_element(label_time_x("Total"), SUPER_Y_INCREMENT, TIMER_ACTIVE_COLOR);
 
     flag_wait("timer_start");
     while(!flag("game_over"))
     {
         time = level.timing_offset + gettime() - level.B2EE_START_TIME;
         if(isdefined(level.B2EE_FINAL_TIME)) time = level.B2EE_FINAL_TIME;
-        frame_string = "^3Total ^7" + game_time_string(time);
-        self.split_string = frame_string;
-        self setTextUnlimited(frame_string);
+        self.timer setTextUnlimited(game_time_string(time));
         if(isdefined(level.B2EE_FINAL_TIME)) break;
         wait 0.05;
     }
-    if(IS_BURIED && isdefined(level.B2EE_FINAL_TIME)) self.color = TIMER_COMPLETE_COLOR;
+    if(IS_BURIED && isdefined(level.B2EE_FINAL_TIME)) self.timer.color = TIMER_COMPLETE_COLOR;
 }
 
 setup_start_data()
@@ -305,7 +302,7 @@ process_split()
     if(level.B2EE_HUD)
     {
         self.split_label = level.B2EE_LABELS[self.split_id];
-        self.timer draw_client_split(self.split_index);
+        self draw_client_split(self.split_index);
     }
 
     self thread split_refresh();
@@ -319,6 +316,8 @@ process_split()
     if(level.B2EE_SPLIT_NUM == level.B2EE_SPLIT_LIST.size) level.B2EE_FINAL_TIME = time;
     if(level.B2EE_HUD)
     {
+        self.label_hud setTextUnlimited(self.split_label); //Tranzit branch renames its split
+        self.timer.x = label_time_x(self.split_label);
         self update_split_hud(self.completed_time);
         self.timer.color = TIMER_COMPLETE_COLOR;
     }
@@ -340,24 +339,55 @@ split_refresh()
 
 update_split_hud( time )
 {
-    frame_string = "^3" + self.split_label + " ^7" + game_time_string(time);
-    self.split_string = frame_string;
-    self.timer setTextUnlimited(frame_string);
+    self.timer setTextUnlimited(game_time_string(time));
 }
 
+// Name and time are separate elements so each keeps its own color
 draw_client_split( index )
 {
-    self.sort = 2000;
+    y = level.B2EE_Y_OFFSET + (index * TIMER_Y_INCREMENT);
+    self.label_hud = newhudelem();
+    self.label_hud draw_split_element(TIMER_X_OFFSET, y, TIMER_LABEL_COLOR);
+    self.label_hud settext(self.split_label);
+    self.timer = newhudelem();
+    self.timer draw_split_element(label_time_x(self.split_label), y, TIMER_ACTIVE_COLOR);
+}
+
+draw_split_element( x, y, color )
+{
+    self.foreground = 1; // drawn in the top pass, over end_game's foreground black background (_zm.gsc player_intermission, sort 100)
+    self.sort = HUD_SORT;
     self.alignx = "left";
     self.aligny = "top";
     self.horzalign = "user_left"; // user_left respects aspect ratio
     self.vertalign = "top";
-    self.x = TIMER_X_OFFSET;
-    self.y = level.B2EE_Y_OFFSET + (index * TIMER_Y_INCREMENT);
-    self.fontscale = 1.4;
+    self.x = x;
+    self.y = y;
+    self.fontscale = TIMER_FONT_SCALE;
     self.hidewheninmenu = 0;
     self.alpha = 0.8;
-    self.color = TIMER_ACTIVE_COLOR;
+    self.color = color;
+}
+
+// Places the time right after its label, using the font's letter widths
+label_time_x(label)
+{
+    if(!isdefined(level.B2EE_GLYPH_DX))
+    {
+        level.B2EE_GLYPH_DX = [];
+        dx = strtok(GLYPH_DX, ",");
+        for(i = 0; i < dx.size; i++)
+            level.B2EE_GLYPH_DX[getsubstr(GLYPH_CHARS, i, i + 1)] = int(dx[i]);
+    }
+
+    width = 0;
+    for(i = 0; i < label.size; i++)
+    {
+        glyph = level.B2EE_GLYPH_DX[label[i]];
+        if(!isdefined(glyph)) glyph = 17;
+        width += glyph;
+    }
+    return TIMER_X_OFFSET + (width * TIMER_FONT_SCALE * 12 / 48) + TIMER_LABEL_GAP;
 }
 
 handle_chat_commands()
