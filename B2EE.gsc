@@ -253,7 +253,7 @@ init_default_config()
 {
     level.B2EE_CFG = [];
     level.B2EE_CFG["hud_timer"]         = 1;
-    level.B2EE_CFG["show_stats"]        = 1;
+    level.B2EE_CFG["show_stats"]        = 0;
 
     level.B2EE_CFG["super_timing"]      = 0;
     level.B2EE_CFG["super_2emp"]        = 1;
@@ -341,7 +341,7 @@ init_chat_commands()
     register_chat("2emp", ::chat_2emp);
     register_chat("color", ::chat_color);
     register_chat("stats", ::chat_stats);
-    register_chat("timer", ::chat_timer);
+    register_chat("timer", ::chat_timer, true);
     register_chat("speed", ::chat_speed);
     register_chat("restore", ::chat_restore, true);
     register_chat("fridge", ::chat_fridge);
