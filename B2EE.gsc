@@ -3,7 +3,6 @@
 #define CFG_FILE "B2EE/B2EE.cfg"
 #define SPEED_CFG_PREFIX "hud_speed_"
 #define COLOR_CFG_PREFIX "color_"
-#define COLOR_USAGE "Usage: ^3color <slot> <r> <g> <b> [a]^7 (0-255), ^3color <slot> #rrggbb[aa]^7, ^3color <slot> reset^7, ^3color reset^7, ^3color map"
 #define DIGITS "0123456789"
 #define HEX_DIGITS "0123456789abcdef"
 #define SUPER_TIME_FILE "B2EE/B2EE_super.dat"
@@ -329,7 +328,7 @@ handle_chat_commands()
         cmd = level.B2EE_CHAT[args[0]];
         if(cmd.host_only && !player ishost())
         {
-            player iprintln("Host only command");
+            player iprintln("Host only command, type ^3help");
             continue;
         }
         player [[cmd.callback]](args);
@@ -340,27 +339,69 @@ handle_chat_commands()
 init_chat_commands()
 {
     level.B2EE_CHAT = [];
-    register_chat("anticheat", ::chat_anticheat);
-    register_chat("madeup", ::chat_madeup);
-    register_chat("super", ::chat_super);
-    register_chat("2emp", ::chat_2emp);
-    register_chat("color", ::chat_color);
-    register_chat("stats", ::chat_stats);
-    register_chat("timer", ::chat_timer, true);
-    register_chat("speed", ::chat_speed);
-    register_chat("restore", ::chat_restore, true);
-    register_chat("fridge", ::chat_fridge);
-    register_chat("r", ::chat_restart);
-    register_chat("restart", ::chat_restart);
-    register_chat("fast_restart", ::chat_restart);
+    level.B2EE_CHAT_LIST = [];
+    //            NAME            CALLBACK          HOST ONLY  USAGE                                                                  ALIASES
+    register_chat("help",         ::chat_help,      false,     array("help [command]: list commands, or how to use one"),             array("commands"));
+    register_chat("speed",        ::chat_speed,     false,     array("speed [0|1]: your speedometer, toggle or set"));
+    register_chat("fridge",       ::chat_fridge,    false,     array("fridge <weapon>: your fridge weapon, applies on restart"));
+    register_chat("color",        ::chat_color,     true,      array("color [slot] [r g b [a] | #rrggbb[aa] | reset] (0-255)", "color reset, color map. Slots: split splitdone time timedone speedlow speedmid speedhigh"));
+    register_chat("timer",        ::chat_timer,     true,      array("timer: split timer on/off, applies on restart"));
+    register_chat("stats",        ::chat_stats,     true,      array("stats: restart and completion counts on/off, applies on restart"));
+    register_chat("super",        ::chat_super,     true,      array("super: Super EE timing on/off, applies on restart"));
+    register_chat("2emp",         ::chat_2emp,      true,      array("2emp: Super TranZit needs 2 EMPs instead of 4"));
+    register_chat("madeup",       ::chat_madeup,    true,      array("madeup: madeup scripts on/off, applies on restart"));
+    register_chat("anticheat",    ::chat_anticheat, true,      array("anticheat: dvar checks on/off, applies on restart"));
+    register_chat("restore",      ::chat_restore,   true,      array("restore: every setting back to default"));
+    register_chat("restart",      ::chat_restart,   true,      array("restart (r): restart the map"),                                 array("r", "fast_restart"));
 }
 
-register_chat(name, callback, host_only)
+// Host only unless host_only is false
+register_chat(name, callback, host_only, usage, aliases)
 {
     cmd = spawnstruct();
+    cmd.name = name;
     cmd.callback = callback;
-    cmd.host_only = is_true(host_only);
+    cmd.host_only = !isdefined(host_only) || host_only;
+    cmd.usage = usage;
     level.B2EE_CHAT[name] = cmd;
+    level.B2EE_CHAT_LIST[level.B2EE_CHAT_LIST.size] = cmd;
+    if(!isdefined(aliases)) return;
+    foreach(alias in aliases)
+        level.B2EE_CHAT[alias] = cmd;
+}
+
+print_usage(name)
+{
+    foreach(line in level.B2EE_CHAT[name].usage)
+        self iprintln("Usage: ^3" + line);
+}
+
+// help: the commands this player can use. help <command>: how to use it.
+chat_help(args)
+{
+    if(isdefined(args[1]))
+    {
+        if(!isdefined(level.B2EE_CHAT[args[1]]))
+        {
+            self iprintln("Unknown command ^3" + args[1] + "^7, type ^3help");
+            return;
+        }
+        cmd = level.B2EE_CHAT[args[1]];
+        self print_usage(cmd.name);
+        if(cmd.host_only && !self ishost()) self iprintln("Host only");
+        return;
+    }
+
+    everyone = "";
+    host = "";
+    foreach(cmd in level.B2EE_CHAT_LIST)
+    {
+        if(cmd.host_only) host += " " + cmd.name;
+        else everyone += " " + cmd.name;
+    }
+    self iprintln("Commands:^3" + everyone);
+    if(self ishost()) self iprintln("Host:^3" + host);
+    self iprintln("^3help <command>^7 for how to use one");
 }
 
 status_txt(status)
@@ -456,7 +497,7 @@ chat_color(args)
     {
         if(args.size != 2)
         {
-            self iprintln(COLOR_USAGE);
+            self print_usage("color");
             return;
         }
         defaults = color_defaults();
@@ -501,7 +542,7 @@ chat_color(args)
     if(!isdefined(values))
     {
         self iprintln("Color: bad value");
-        self iprintln(COLOR_USAGE);
+        self print_usage("color");
         return;
     }
     if(values.size == 3) values[3] = level.B2EE_COLOR[slot][3];
@@ -515,7 +556,7 @@ chat_fridge(args)
 {
     if(!isdefined(args[1]))
     {
-        self iprintln("Usage: ^3fridge <weapon>");
+        self print_usage("fridge");
         return;
     }
 
