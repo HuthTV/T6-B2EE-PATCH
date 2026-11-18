@@ -130,7 +130,7 @@ setup_start_data()
     level.timing_offset = 0;
     level.non_first_super_map = false;
     flag_wait("initial_players_connected");
-    if(IS_VICTIS && level.B2EE_SUPER_TIMING)
+    if(level.B2EE_SUPER_TIMING)
     {
         super_txt = "Super EE timing ^2enabled";
         if(IS_TRANZIT && IS_SOLO && getdvarint("EE_madeup") && int(level.B2EE_CFG["super_2emp"])) super_txt += "^7, 2 EMPs ^2enabled";
@@ -171,7 +171,7 @@ b2ee_main_loop()
     }
 
     flag_set("timer_end");
-    if(IS_VICTIS && level.B2EE_SUPER_TIMING)
+    if(level.B2EE_SUPER_TIMING)
     {
         // Save the exact final split time, not the time after the loop's wait.
         FS_WRITE_CLOSE(SUPER_TIME_FILE, "" + level.B2EE_FINAL_TIME);
@@ -1311,7 +1311,7 @@ stats_tracking()
     set_dvar_if_unset(completions_string, 0);
 
     //dont track mid run super maps
-    if( !level.B2EE_SUPER_TIMING || IS_TRANZIT || !IS_VICTIS)
+    if(!level.B2EE_SUPER_TIMING || IS_TRANZIT)
     {
         flag_wait("timer_start");
         level.B2EE_STATS[restarts_string] = int(level.B2EE_STATS[restarts_string]) + 1;
@@ -1573,17 +1573,17 @@ add_restricted_dvar_string( dvar_in, string )
 upgrade_dvars()
 {
     if(!IS_VICTIS) return;
-    level.B2EE_upgrades = [];
+    upgrades = [];
 
     foreach(upgrade in level.pers_upgrades)
     {
         foreach(stat_name in upgrade.stat_names)
-            level.B2EE_upgrades[level.B2EE_upgrades.size] = stat_name;
+            upgrades[upgrades.size] = stat_name;
     }
 
     set_dvar_if_unset("pers_insta_kill", 0);
 
-    foreach(pers_perk in  level.B2EE_upgrades)
+    foreach(pers_perk in upgrades)
         set_dvar_if_unset(pers_perk, 1);
 }
 
@@ -2218,7 +2218,7 @@ replace_are_all_players_in_time_bomb_volume( e_volume )
         if ( player istouching( e_volume ) ) n_players_in_position++;
     }
 
-    return n_players_in_position == a_players.size;;
+    return n_players_in_position == a_players.size;
     //MODIFIED END
 }
 
