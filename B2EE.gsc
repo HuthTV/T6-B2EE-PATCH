@@ -351,7 +351,7 @@ init_chat_commands()
     register_chat("2emp",         ::chat_2emp,      true,      array("2emp: Super TranZit needs 2 EMPs instead of 4"));
     register_chat("madeup",       ::chat_madeup,    true,      array("madeup: madeup scripts on/off, applies on restart"));
     register_chat("anticheat",    ::chat_anticheat, true,      array("anticheat: dvar checks on/off, applies on restart"));
-    register_chat("restore",      ::chat_restore,   true,      array("restore: every setting back to default"));
+    register_chat("restore",      ::chat_restore,   true,      array("restore: settings back to default, keeps speedometer, fridge, super and 2emp"));
     register_chat("restart",      ::chat_restart,   true,      array("restart (r): restart the map"),                                 array("r", "fast_restart"));
 }
 
@@ -463,12 +463,39 @@ chat_speed(args)
     self iprintln("Speedometer " + status_txt(status));
 }
 
+// Host settings back to default. Kept: every player's own speedometer and fridge keys (each has a command for them)
+// and the Super settings, timing and 2 EMPs (changing them between maps would break a Super run in progress).
+// Stats and the saved Super time live in their own files and are never touched, only their display setting resets.
 chat_restore(args)
 {
+    kept = [];
+    foreach(key in getarraykeys(level.B2EE_CFG))
+    {
+        if(restore_keeps(key)) kept[key] = level.B2EE_CFG[key];
+    }
+    restart_needed = int(level.B2EE_CFG["hud_timer"]) != 1 || int(level.B2EE_CFG["show_stats"]) != 0 || !getdvarint("EE_madeup") || !getdvarint("EE_anticheat");
+
     init_default_config();
+    foreach(key in getarraykeys(kept))
+        level.B2EE_CFG[key] = kept[key];
     write_config();
+    setdvar("EE_madeup", 1);
+    setdvar("EE_anticheat", 1);
+
+    // Colors apply at once, the rest when the map restarts
     load_colors();
-    self iprintln("Settings restored to default");
+    apply_colors();
+
+    self iprintln("Settings restored to default, speedometer, fridge, super and 2emp kept");
+    if(restart_needed) self iprintln("Timer, stats, madeup and anticheat apply after ^3restart");
+}
+
+restore_keeps(key)
+{
+    if(key == "super_timing" || key == "super_2emp") return true;
+    if(issubstr(key, "_fridge_")) return true;
+    prefix = SPEED_CFG_PREFIX;
+    return key.size > prefix.size && getsubstr(key, 0, prefix.size) == prefix;
 }
 
 // color: current values. color reset: every slot to default. color <slot>: that slot.
