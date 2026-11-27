@@ -1652,32 +1652,40 @@ upgrade_dvars()
 
     foreach(pers_perk in upgrades)
         set_dvar_if_unset(pers_perk, 1);
+
+    //Core permaperks: an upgrade with every stat dvar on is given, any dvar at 0 takes it away
+    if(level.B2EE_SUPER_TIMING && !IS_TRANZIT)
+    {
+        //Super runs keep the upgrades earned on earlier maps, Buried still sets Flopper
+        if(IS_BURIED) force_permaperk("flopper", !upgrade_dvars_on(level.pers_upgrades["flopper"]));
+        return;
+    }
+    keys = getarraykeys(level.pers_upgrades);
+    for(i = 0; i < keys.size; i++)
+        force_permaperk(keys[i], !upgrade_dvars_on(level.pers_upgrades[keys[i]]));
+}
+
+upgrade_dvars_on(upgrade)
+{
+    foreach(stat_name in upgrade.stat_names)
+    {
+        if(getdvarint(stat_name) <= 0) return false;
+    }
+    return true;
 }
 
 upgrades_bank()
 {
-    //Provide all upgrades for vitis maps. Only for tranzit during supers
+    self.b2_awaiting_permaperks = true;
+    if(isdefined(level.pers_upgrades_keys) && level.pers_upgrades_keys.size)
+        self b2_check_pers_upgrade(level.pers_upgrades[level.pers_upgrades_keys[0]]);
+
+    //Fridge on Victis maps, only on TranZit during supers
     if(!level.B2EE_SUPER_TIMING || IS_TRANZIT)
-    {
-        foreach(upgrade in level.pers_upgrades)
-        {
-            for(i = 0; i < upgrade.stat_names.size; i++)
-            {
-                val = (getdvarint(upgrade.stat_names[i]) > 0) * upgrade.stat_desired_values[i];
-                self maps\mp\zombies\_zm_stats::set_client_stat(upgrade.stat_names[i], val);
-            }
-        }
-
         self player_rig_fridge();
-    }
-    else if(IS_BURIED) //Provide flopper on super runs
-    {
-        self maps\mp\zombies\_zm_stats::set_client_stat("pers_flopper_counter", getdvarint("pers_flopper_counter"));
-    }
 
-    flag_wait("initial_blackscreen_passed");
-    self maps\mp\zombies\_zm_stats::set_map_stat("depositBox", int(level.bank_account_max), level.banking_map);
-    self.account_value = int(level.bank_account_max);
+    //Core: full bank after the blackscreen
+    self thread fill_up_bank();
 }
 
 /*
