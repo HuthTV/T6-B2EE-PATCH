@@ -137,7 +137,7 @@ setup_start_data()
     {
         super_txt = "Super EE timing ^2enabled";
         if(IS_TRANZIT && IS_SOLO && getdvarint("EE_madeup") && int(level.B2EE_CFG["super_2emp"])) super_txt += "^7, 2 EMPs ^2enabled";
-        iprintln(super_txt);
+        print_scheduler(super_txt);
     }
     level.non_first_super_map = level.B2EE_SUPER_TIMING && (IS_DIE_RISE || IS_BURIED) && fs_testfile(SUPER_TIME_FILE);
 
@@ -211,12 +211,12 @@ welcome_prints()
 {
     self endon("disconnect");
 
-    self iprintln("B2^1EE^7 PATCH " + COLOR_TXT("V" + B2EE_VER, COL_RED));
+    print_scheduler("B2^1EE^7 PATCH " + COLOR_TXT("V" + B2EE_VER, COL_RED), self);
     wait 0.75;
-    self iprintln(compose_welcome_print());
+    print_scheduler(compose_welcome_print(), self);
     wait 0.75;
-    self iprintln("Source: ^1" + GIT_LINK);
-    if(level.B2EE_SUPER_PAUSED) self iprintln("^1Super mode active^7 - timer not started");
+    print_scheduler("Source: ^1" + GIT_LINK, self);
+    if(level.B2EE_SUPER_PAUSED) print_scheduler("^1Super mode active^7 - timer not started", self);
 }
 
 compose_welcome_print()
@@ -335,7 +335,7 @@ chat_message(key, value, player)
     cmd = level.B2EE_CHAT[args[0]];
     if(cmd.host_only && !player ishost())
     {
-        player iprintln("Host only command, type ^3help");
+        print_scheduler("Host only command, type ^3help", player);
         return;
     }
     player [[cmd.callback]](args);
@@ -379,7 +379,7 @@ register_b2ee_chat(name, callback, host_only, usage, aliases)
 print_usage(name)
 {
     foreach(line in level.B2EE_CHAT[name].usage)
-        self iprintln("Usage: ^3" + line);
+        print_scheduler("Usage: ^3" + line, self);
 }
 
 // help: the commands this player can use. help <command>: how to use it.
@@ -389,12 +389,12 @@ chat_help(args)
     {
         if(!isdefined(level.B2EE_CHAT[args[1]]))
         {
-            self iprintln("Unknown command ^3" + args[1] + "^7, type ^3help");
+            print_scheduler("Unknown command ^3" + args[1] + "^7, type ^3help", self);
             return;
         }
         cmd = level.B2EE_CHAT[args[1]];
         self print_usage(cmd.name);
-        if(cmd.host_only && !self ishost()) self iprintln("Host only");
+        if(cmd.host_only && !self ishost()) print_scheduler("Host only", self);
         return;
     }
 
@@ -405,9 +405,9 @@ chat_help(args)
         if(cmd.host_only) host += " " + cmd.name;
         else everyone += " " + cmd.name;
     }
-    self iprintln("Commands:^3" + everyone);
-    if(self ishost()) self iprintln("Host:^3" + host);
-    self iprintln("^3help <command>^7 for how to use one");
+    print_scheduler("Commands:^3" + everyone, self);
+    if(self ishost()) print_scheduler("Host:^3" + host, self);
+    print_scheduler("^3help <command>^7 for how to use one", self);
 }
 
 status_txt(status)
@@ -424,35 +424,35 @@ toggle_dvar(dvar)
 
 chat_anticheat(args)
 {
-    iprintln("Anticheat " + status_txt(toggle_dvar("EE_anticheat")));
+    print_scheduler("Anticheat " + status_txt(toggle_dvar("EE_anticheat")));
 }
 
 chat_madeup(args)
 {
-    iprintln("Madeup scripts " + status_txt(toggle_dvar("EE_madeup")));
+    print_scheduler("Madeup scripts " + status_txt(toggle_dvar("EE_madeup")));
 }
 
 chat_super(args)
 {
-    iprintln("Super timing " + status_txt(toggle_cfg_setting("super_timing")));
+    print_scheduler("Super timing " + status_txt(toggle_cfg_setting("super_timing")));
 }
 
 // Super TranZit Richtofen EMP: 2 lamp posts instead of 4. Read live by the Super copy of richtofen_sidequest_c,
 // which is only installed on solo TranZit loaded with Super timing and madeup on.
 chat_2emp(args)
 {
-    iprintln("Super TranZit 2 EMPs " + status_txt(toggle_cfg_setting("super_2emp")));
-    if(!level.B2EE_SUPER_TIMING || !IS_TRANZIT || !getdvarint("EE_madeup")) iprintln("Applies to solo TranZit loaded with ^3super^7 and ^3madeup^7 on");
+    print_scheduler("Super TranZit 2 EMPs " + status_txt(toggle_cfg_setting("super_2emp")));
+    if(!level.B2EE_SUPER_TIMING || !IS_TRANZIT || !getdvarint("EE_madeup")) print_scheduler("Applies to solo TranZit loaded with ^3super^7 and ^3madeup^7 on");
 }
 
 chat_stats(args)
 {
-    iprintln("Display stats " + status_txt(toggle_cfg_setting("show_stats")));
+    print_scheduler("Display stats " + status_txt(toggle_cfg_setting("show_stats")));
 }
 
 chat_timer(args)
 {
-    iprintln("HUD Timer " + status_txt(toggle_cfg_setting("hud_timer")) + "^7 - use ^3fast_restart");
+    print_scheduler("HUD Timer " + status_txt(toggle_cfg_setting("hud_timer")) + "^7 - use ^3fast_restart");
 }
 
 // speed toggles, speed 0 or speed 1 sets. Saved per player.
@@ -466,7 +466,7 @@ chat_speed(args)
     if(isdefined(self.speedometer)) self.speedometer destroy();
     if(status) self thread speedometer();
 
-    self iprintln("Speedometer " + status_txt(status));
+    print_scheduler("Speedometer " + status_txt(status), self);
 }
 
 // Host settings back to default. Kept: every player's own speedometer and fridge keys (each has a command for them)
@@ -492,8 +492,8 @@ chat_restore(args)
     load_colors();
     apply_colors();
 
-    self iprintln("Settings restored to default, speedometer, fridge, super and 2emp kept");
-    if(restart_needed) self iprintln("Timer, stats, madeup and anticheat apply after ^3restart");
+    print_scheduler("Settings restored to default, speedometer, fridge, super and 2emp kept", self);
+    if(restart_needed) print_scheduler("Timer, stats, madeup and anticheat apply after ^3restart", self);
 }
 
 restore_keeps(key)
@@ -512,9 +512,9 @@ chat_color(args)
 {
     if(args.size == 1)
     {
-        self iprintln("Colors: " + color_scope_text());
-        self iprintln("split " + color_hex_text("split") + "  splitdone " + color_hex_text("splitdone") + "  time " + color_hex_text("time") + "  timedone " + color_hex_text("timedone"));
-        self iprintln("speedlow " + color_hex_text("speedlow") + "  speedmid " + color_hex_text("speedmid") + "  speedhigh " + color_hex_text("speedhigh"));
+        print_scheduler("Colors: " + color_scope_text(), self);
+        print_scheduler("split " + color_hex_text("split") + "  splitdone " + color_hex_text("splitdone") + "  time " + color_hex_text("time") + "  timedone " + color_hex_text("timedone"), self);
+        print_scheduler("speedlow " + color_hex_text("speedlow") + "  speedmid " + color_hex_text("speedmid") + "  speedhigh " + color_hex_text("speedhigh"), self);
         return;
     }
 
@@ -522,7 +522,7 @@ chat_color(args)
     {
         level.B2EE_CFG["color_per_map"] = !int(level.B2EE_CFG["color_per_map"]);
         save_colors();
-        self iprintln("Colors: " + color_scope_text());
+        print_scheduler("Colors: " + color_scope_text(), self);
         return;
     }
 
@@ -537,21 +537,21 @@ chat_color(args)
         foreach(slot in getarraykeys(defaults))
             level.B2EE_CFG[color_key(slot)] = defaults[slot];
         save_colors();
-        self iprintln("Colors reset (" + color_scope_text() + ")");
+        print_scheduler("Colors reset (" + color_scope_text() + ")", self);
         return;
     }
 
     slot = args[1];
     if(!isdefined(level.B2EE_COLOR[slot]))
     {
-        self iprintln("Color: unknown slot ^3" + slot + "^7, use split, splitdone, time, timedone, speedlow, speedmid, speedhigh");
+        print_scheduler("Color: unknown slot ^3" + slot + "^7, use split, splitdone, time, timedone, speedlow, speedmid, speedhigh", self);
         return;
     }
 
     if(args.size == 2)
     {
         c = level.B2EE_COLOR[slot];
-        self iprintln(slot + " " + color_hex_text(slot) + " (" + c[0] + "," + c[1] + "," + c[2] + "," + c[3] + ", " + color_scope_text() + ")");
+        print_scheduler(slot + " " + color_hex_text(slot) + " (" + c[0] + "," + c[1] + "," + c[2] + "," + c[3] + ", " + color_scope_text() + ")", self);
         return;
     }
 
@@ -560,7 +560,7 @@ chat_color(args)
         defaults = color_defaults();
         level.B2EE_CFG[color_key(slot)] = defaults[slot];
         save_colors();
-        self iprintln(slot + " reset to " + color_hex_text(slot));
+        print_scheduler(slot + " reset to " + color_hex_text(slot), self);
         return;
     }
 
@@ -574,7 +574,7 @@ chat_color(args)
     values = parse_color(tokens);
     if(!isdefined(values))
     {
-        self iprintln("Color: bad value");
+        print_scheduler("Color: bad value", self);
         self print_usage("color");
         return;
     }
@@ -582,7 +582,7 @@ chat_color(args)
 
     level.B2EE_CFG[color_key(slot)] = values[0] + "," + values[1] + "," + values[2] + "," + values[3];
     save_colors();
-    self iprintln(slot + " set to " + color_hex_text(slot));
+    print_scheduler(slot + " set to " + color_hex_text(slot), self);
 }
 
 chat_fridge(args)
@@ -597,14 +597,14 @@ chat_fridge(args)
     result = fridge_validation_error(gun);
     if(result != "")
     {
-        self iprintln("Fridge: " + result);
+        print_scheduler("Fridge: " + result, self);
         return;
     }
 
     map = level.script;
     if(int(level.B2EE_CFG["super_timing"])) map = "super";
     write_cfg_setting(map + "_fridge_" + self.name, gun);
-    self iprintln("Set [" + map + "] fridge: ^3" + gun);
+    print_scheduler("Set [" + map + "] fridge: ^3" + gun, self);
 }
 
 chat_restart(args)
@@ -1392,7 +1392,8 @@ stats_tracking()
         setdvar(restarts_string, getdvarint(restarts_string) + 1);
         write_stats();
         wait 1; //wait for welcome message to fade
-        iprintln("[Restarts] Total: " + level.B2EE_STATS[restarts_string] + " Session: " + getdvarint(restarts_string) + "\n[Completions] Total: " + level.B2EE_STATS[completions_string] + " Session: " + getdvarint(completions_string));
+        print_scheduler("[Restarts] Total: " + level.B2EE_STATS[restarts_string] + " Session: " + getdvarint(restarts_string));
+        print_scheduler("[Completions] Total: " + level.B2EE_STATS[completions_string] + " Session: " + getdvarint(completions_string));
     }
 
     //track completions
@@ -1490,7 +1491,7 @@ run_anticheat()
         setdvar("cg_flashScriptHashes", 0);
         setdvar("cg_drawIdentifier", 0);
         flag_wait("initial_blackscreen_passed");
-        iprintln("Anticheat - ^1Disabled");
+        print_scheduler("Anticheat - ^1Disabled");
     }
 }
 
