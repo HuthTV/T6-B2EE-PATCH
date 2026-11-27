@@ -1,0 +1,3 @@
+[submodule "core"]
+	path = b2core
+	url = https://github.com/B2ORG/T6-B2CORE.git

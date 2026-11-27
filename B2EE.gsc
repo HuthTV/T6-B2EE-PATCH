@@ -47,6 +47,10 @@
 #include maps\mp\gametypes_zm\_hud_util;
 #include common_scripts\utility;
 
+//B2 core (b2core submodule): compile.py stages these headers and appends the core's functions
+#inline core\b2;
+#inline core\b2core;
+
 /*
  ************************************************************************************************************
  ********************************************** INITIALIZATION **********************************************
