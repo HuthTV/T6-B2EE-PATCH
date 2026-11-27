@@ -323,20 +323,22 @@ write_cfg_setting(setting, key)
 handle_chat_commands()
 {
     init_chat_commands();
-    while(true)
-    {
-        level waittill("say", message, player);
-        args = strtok(tolower(message), " ");
-        if(!args.size || !isdefined(level.B2EE_CHAT[args[0]])) continue;
+    onchatmessage_callback(::chat_message);
+    level thread b2_chat_watcher();
+}
 
-        cmd = level.B2EE_CHAT[args[0]];
-        if(cmd.host_only && !player ishost())
-        {
-            player iprintln("Host only command, type ^3help");
-            continue;
-        }
-        player [[cmd.callback]](args);
+chat_message(key, value, player)
+{
+    args = strtok(tolower(key + " " + value), " ");
+    if(!args.size || !isdefined(level.B2EE_CHAT[args[0]])) return;
+
+    cmd = level.B2EE_CHAT[args[0]];
+    if(cmd.host_only && !player ishost())
+    {
+        player iprintln("Host only command, type ^3help");
+        return;
     }
+    player [[cmd.callback]](args);
 }
 
 // Chat callbacks run on the player who typed the command, args[0] is the command
@@ -344,23 +346,23 @@ init_chat_commands()
 {
     level.B2EE_CHAT = [];
     level.B2EE_CHAT_LIST = [];
-    //            NAME            CALLBACK          HOST ONLY  USAGE                                                                  ALIASES
-    register_chat("help",         ::chat_help,      false,     array("help [command]: list commands, or how to use one"),             array("commands"));
-    register_chat("speed",        ::chat_speed,     false,     array("speed [0|1]: your speedometer, toggle or set"));
-    register_chat("fridge",       ::chat_fridge,    false,     array("fridge <weapon>: your fridge weapon, applies on restart"));
-    register_chat("color",        ::chat_color,     true,      array("color [slot] [r g b [a] | #rrggbb[aa] | reset] (0-255)", "color reset, color map. Slots: split splitdone time timedone speedlow speedmid speedhigh"));
-    register_chat("timer",        ::chat_timer,     true,      array("timer: split timer on/off, applies on restart"));
-    register_chat("stats",        ::chat_stats,     true,      array("stats: restart and completion counts on/off, applies on restart"));
-    register_chat("super",        ::chat_super,     true,      array("super: Super EE timing on/off, applies on restart"));
-    register_chat("2emp",         ::chat_2emp,      true,      array("2emp: Super TranZit needs 2 EMPs instead of 4"));
-    register_chat("madeup",       ::chat_madeup,    true,      array("madeup: madeup scripts on/off, applies on restart"));
-    register_chat("anticheat",    ::chat_anticheat, true,      array("anticheat: dvar checks on/off, applies on restart"));
-    register_chat("restore",      ::chat_restore,   true,      array("restore: settings back to default, keeps speedometer, fridge, super and 2emp"));
-    register_chat("restart",      ::chat_restart,   true,      array("restart (r): restart the map"),                                 array("r", "fast_restart"));
+    //                 NAME            CALLBACK          HOST ONLY  USAGE                                                                  ALIASES
+    register_b2ee_chat("help",         ::chat_help,      false,     array("help [command]: list commands, or how to use one"),             array("commands"));
+    register_b2ee_chat("speed",        ::chat_speed,     false,     array("speed [0|1]: your speedometer, toggle or set"));
+    register_b2ee_chat("fridge",       ::chat_fridge,    false,     array("fridge <weapon>: your fridge weapon, applies on restart"));
+    register_b2ee_chat("color",        ::chat_color,     true,      array("color [slot] [r g b [a] | #rrggbb[aa] | reset] (0-255)", "color reset, color map. Slots: split splitdone time timedone speedlow speedmid speedhigh"));
+    register_b2ee_chat("timer",        ::chat_timer,     true,      array("timer: split timer on/off, applies on restart"));
+    register_b2ee_chat("stats",        ::chat_stats,     true,      array("stats: restart and completion counts on/off, applies on restart"));
+    register_b2ee_chat("super",        ::chat_super,     true,      array("super: Super EE timing on/off, applies on restart"));
+    register_b2ee_chat("2emp",         ::chat_2emp,      true,      array("2emp: Super TranZit needs 2 EMPs instead of 4"));
+    register_b2ee_chat("madeup",       ::chat_madeup,    true,      array("madeup: madeup scripts on/off, applies on restart"));
+    register_b2ee_chat("anticheat",    ::chat_anticheat, true,      array("anticheat: dvar checks on/off, applies on restart"));
+    register_b2ee_chat("restore",      ::chat_restore,   true,      array("restore: settings back to default, keeps speedometer, fridge, super and 2emp"));
+    register_b2ee_chat("restart",      ::chat_restart,   true,      array("restart (r): restart the map"),                                 array("r", "fast_restart"));
 }
 
 // Host only unless host_only is false
-register_chat(name, callback, host_only, usage, aliases)
+register_b2ee_chat(name, callback, host_only, usage, aliases)
 {
     cmd = spawnstruct();
     cmd.name = name;
