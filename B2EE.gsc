@@ -1483,7 +1483,7 @@ run_anticheat()
         level thread dvar_monitor();
 
         flag_wait("timer_end");
-        cmdexec("flashScriptHashes");
+        print_checksums();
     }
     else
     {
