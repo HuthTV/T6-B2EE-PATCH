@@ -1515,14 +1515,16 @@ dvar_monitor()
     {
         if(player ishost())
         {
-            level thread level_dvar_monitor(player.name);
+            level.B2EE_HOST_NAME = player.name;
+            ondvarchanged_callback(::host_dvar_changed);
+            level thread b2_dvar_watcher();
         }
         else
         {
             player thread client_dvar_initial_responses();
             player thread player_dvar_monitor();
         }
-    }   
+    }
 }
 
 player_dvar_monitor()
@@ -1554,20 +1556,11 @@ client_dvar_initial_responses()
     }
 }
 
-level_dvar_monitor(host_name)
-{
-    while(true)
-    {
-        level waittill("dvar_changed", dvar);
-        level thread report_live_dvar(host_name, dvar);
-    }
-}
-
 // Judge the value the dvar ends up with, a restart can send a notify that never sticks
-report_live_dvar(host_name, dvar)
+host_dvar_changed(dvar, new_value, old_value, is_registered, is_latched)
 {
     waittillframeend;
-    report_dvar_violation(host_name, dvar, getdvar(dvar));
+    report_dvar_violation(level.B2EE_HOST_NAME, dvar, getdvar(dvar));
 }
 
 report_dvar_violation(source_name, dvar, new)
