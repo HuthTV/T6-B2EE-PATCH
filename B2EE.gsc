@@ -1497,20 +1497,7 @@ run_anticheat()
 
 dvar_monitor()
 {
-    cheat_hud = newhudelem();
-    cheat_hud.sort = HUD_SORT;
-    cheat_hud.alignx = "center";
-    cheat_hud.aligny = "top";
-    cheat_hud.horzalign = "center";
-    cheat_hud.vertalign = "top";
-    cheat_hud.fontscale = 1.4;
-    cheat_hud.hidewheninmenu = 0;
-    cheat_hud.alpha = 0;
-    cheat_hud.color = (1, 0, 0);
-    cheat_hud.glowcolor = (1, 1, 1);
-    level.B2EE_CHEAT_HUD = cheat_hud;
-    level.B2EE_CHEAT_STRING = "ILLEGAL DVAR CHANGE";
-    cheat_hud setTextUnlimited(level.B2EE_CHEAT_STRING);
+    level.B2EE_DVAR_WATERMARKS = [];
 
     foreach(player in getplayers())
     {
@@ -1590,10 +1577,13 @@ report_dvar_violation(source_name, dvar, new)
         value = toupper(new);
     }
 
-    // No waits: each listener appends directly to the same HUD without a notify queue.
-    level.B2EE_CHEAT_STRING = level.B2EE_CHEAT_STRING + "\n" + source_name + ": " + toupper(dvar) + " " + value;
-    level.B2EE_CHEAT_HUD.alpha = 1;
-    level.B2EE_CHEAT_HUD setTextUnlimited(level.B2EE_CHEAT_STRING);
+    //Core dvar violation watermark one per player and dvar
+    key = source_name + " " + dvar;
+    if(isdefined(level.B2EE_DVAR_WATERMARKS[key])) return;
+    level.B2EE_DVAR_WATERMARKS[key] = true;
+    text = "DVAR CHANGED:\n" + toupper(dvar) + " " + value;
+    if(source_name != level.B2EE_HOST_NAME) text = source_name + "\n" + text;
+    generate_watermark(text, (1, 0.6, 0.2), 0.66);
 }
 
 add_restricted_dvar_value( dvar_in, value )
