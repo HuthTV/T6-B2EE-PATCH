@@ -28,16 +28,9 @@
 #define TIMER_LABEL_GAP 3
 #define GLYPH_CHARS " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789/-."
 #define GLYPH_DX "8,18,19,19,19,16,15,19,19,8,17,17,15,22,19,19,18,21,19,18,17,19,18,25,18,18,16,17,17,17,17,17,12,17,17,8,8,15,8,25,17,17,17,17,15,16,11,17,16,22,16,16,14,19,9,17,19,19,18,19,17,19,18,18,12,7"
-#define IS_MOB (level.script == "zm_prison")
-#define IS_DIE_RISE (level.script == "zm_highrise")
-#define IS_BURIED (level.script == "zm_buried")
-#define IS_ORIGINS (level.script == "zm_tomb")
-#define IS_TRANZIT (level.script == "zm_transit")
 #define IS_SOLO (level.players.size == 1)
-#define IS_VICTIS (IS_TRANZIT || IS_DIE_RISE || IS_BURIED)
 
 /* Function macros */
-#define COLOR_TXT(__txt, __color) __color + __txt + COL_WHITE
 #define FS_WRITE_CLOSE(path, data) owc_handle = fs_fopen(path, "write"); fs_write(owc_handle, data); fs_fclose(owc_handle)
 #define FS_READ_CLOSE(path, data) orc_handle = fs_fopen(path, "read"); data = fs_read(orc_handle); fs_fclose(orc_handle)
 
@@ -82,7 +75,7 @@ init()
     thread setup_splits_and_labels();
     thread game_over_wait();
     thread fov_clamp();
-    if(IS_VICTIS) thread ee_side_reset();
+    if(is_victis_map()) thread ee_side_reset();
 
     if(level.B2EE_STATS_ACTIVE && !level.B2EE_SUPER_PAUSED) thread stats_tracking();
     thread post_init();
@@ -111,8 +104,8 @@ init_b2ee_config()
     level.B2EE_Y_MAP_OFFSET["zm_prison"] = 16;
     level.B2EE_Y_MAP_OFFSET["zm_tomb"] = 76;
     level.B2EE_STATS_ACTIVE = int(level.B2EE_CFG["show_stats"]);
-    level.B2EE_SUPER_TIMING = int(level.B2EE_CFG["super_timing"]) && IS_VICTIS;
-    level.B2EE_SUPER_PAUSED = int(level.B2EE_CFG["super_timing"]) && !IS_VICTIS; //wrong map mid super run: leave run untouched
+    level.B2EE_SUPER_TIMING = int(level.B2EE_CFG["super_timing"]) && is_victis_map();
+    level.B2EE_SUPER_PAUSED = int(level.B2EE_CFG["super_timing"]) && !is_victis_map(); //wrong map mid super run: leave run untouched
     if(isdefined(level.B2EE_Y_MAP_OFFSET[level.script])) level.B2EE_Y_OFFSET = level.B2EE_Y_MAP_OFFSET[level.script];
 }
 
@@ -135,11 +128,10 @@ setup_start_data()
     flag_wait("initial_players_connected");
     if(level.B2EE_SUPER_TIMING)
     {
-        super_txt = "Super EE timing ^2enabled";
-        if(IS_TRANZIT && IS_SOLO && getdvarint("EE_madeup") && int(level.B2EE_CFG["super_2emp"])) super_txt += "^7, 2 EMPs ^2enabled";
-        print_scheduler(super_txt);
+        if(is_tranzit() && IS_SOLO && getdvarint("EE_madeup") && int(level.B2EE_CFG["super_2emp"])) print_scheduler("Super EE timing ^2enabled^7, 2 EMPs ^2enabled");
+        else print_scheduler("Super EE timing ^2enabled");
     }
-    level.non_first_super_map = level.B2EE_SUPER_TIMING && (IS_DIE_RISE || IS_BURIED) && fs_testfile(SUPER_TIME_FILE);
+    level.non_first_super_map = level.B2EE_SUPER_TIMING && (is_die_rise() || is_buried()) && fs_testfile(SUPER_TIME_FILE);
 
     if(level.non_first_super_map)
     {
@@ -150,7 +142,7 @@ setup_start_data()
     else
     {
         //regular timing
-        if(IS_TRANZIT && level.B2EE_SUPER_TIMING && fs_testfile(SUPER_TIME_FILE)) fs_remove(SUPER_TIME_FILE);
+        if(is_tranzit() && level.B2EE_SUPER_TIMING && fs_testfile(SUPER_TIME_FILE)) fs_remove(SUPER_TIME_FILE);
     }
 }
 
@@ -195,7 +187,7 @@ on_player_connect()
 on_player_spawned()
 {
     self waittill("spawned_player");
-    if(IS_VICTIS) self thread upgrades_bank();
+    if(is_victis_map()) self thread upgrades_bank();
     wait 2.6;
     self thread welcome_prints();
 }
@@ -211,43 +203,23 @@ welcome_prints()
 {
     self endon("disconnect");
 
-    print_scheduler("B2^1EE^7 PATCH " + COLOR_TXT("V" + B2EE_VER, COL_RED), self);
+    print_scheduler(str_format("B2^1EE^7 PATCH ^1V%s^7", B2EE_VER), self);
     wait 0.75;
     print_scheduler(compose_welcome_print(), self);
     wait 0.75;
-    print_scheduler("Source: ^1" + GIT_LINK, self);
+    print_scheduler(str_format("Source: ^1%s", GIT_LINK), self);
     if(level.B2EE_SUPER_PAUSED) print_scheduler("^1Super mode active^7 - timer not started", self);
 }
 
 compose_welcome_print()
 {
-    return "PLUTONIUM | " + get_session_status_as_txt() + " | " + get_connection_status_as_txt() + " | " + get_graphic_content_as_txt();
-}
-
-is_online_game()
-{
-    return is_true(level.onlinegame);
-}
-
-get_connection_status_as_txt()
-{
-    if (is_online_game())
-        return COLOR_TXT("ONLINE", COL_GREEN);
-    return COLOR_TXT("OFFLINE", COL_YELLOW);
-}
-
-get_session_status_as_txt()
-{
-    if (sessionmodeisprivate())
-        return COLOR_TXT("PRIVATE", COL_GREEN);
-    return COLOR_TXT("SOLO", COL_YELLOW);
-}
-
-get_graphic_content_as_txt()
-{
-    if (!is_mature())
-        return COLOR_TXT("REDUCED GC", COL_YELLOW);
-    return COLOR_TXT("UNRESTRICTED GC", COL_GREEN);
+    session = S_SOLO;
+    if(sessionmodeisprivate()) session = S_PRIVATE;
+    connection = S_OFFLINE;
+    if(IS_ONLINE_GAME) connection = S_ONLINE;
+    gc = S_UNRESTRICTED_GC;
+    if(!is_mature()) gc = S_RESTRICTED_GC;
+    return str_format("%s | %s^7 | %s^7 | %s^7", S_PLUTONIUM, session, connection, gc);
 }
 
 /*
@@ -379,7 +351,7 @@ register_b2ee_chat(name, callback, host_only, usage, aliases)
 print_usage(name)
 {
     foreach(line in level.B2EE_CHAT[name].usage)
-        print_scheduler("Usage: ^3" + line, self);
+        print_scheduler(str_format("Usage: ^3%s", line), self);
 }
 
 // help: the commands this player can use. help <command>: how to use it.
@@ -389,7 +361,7 @@ chat_help(args)
     {
         if(!isdefined(level.B2EE_CHAT[args[1]]))
         {
-            print_scheduler("Unknown command ^3" + args[1] + "^7, type ^3help", self);
+            print_scheduler(str_format("Unknown command ^3%s^7, type ^3help", args[1]), self);
             return;
         }
         cmd = level.B2EE_CHAT[args[1]];
@@ -405,8 +377,8 @@ chat_help(args)
         if(cmd.host_only) host += " " + cmd.name;
         else everyone += " " + cmd.name;
     }
-    print_scheduler("Commands:^3" + everyone, self);
-    if(self ishost()) print_scheduler("Host:^3" + host, self);
+    print_scheduler(str_format("Commands:^3%s", everyone), self);
+    if(self ishost()) print_scheduler(str_format("Host:^3%s", host), self);
     print_scheduler("^3help <command>^7 for how to use one", self);
 }
 
@@ -424,35 +396,35 @@ toggle_dvar(dvar)
 
 chat_anticheat(args)
 {
-    print_scheduler("Anticheat " + status_txt(toggle_dvar("EE_anticheat")));
+    print_scheduler(str_format("Anticheat %s", status_txt(toggle_dvar("EE_anticheat"))));
 }
 
 chat_madeup(args)
 {
-    print_scheduler("Madeup scripts " + status_txt(toggle_dvar("EE_madeup")));
+    print_scheduler(str_format("Madeup scripts %s", status_txt(toggle_dvar("EE_madeup"))));
 }
 
 chat_super(args)
 {
-    print_scheduler("Super timing " + status_txt(toggle_cfg_setting("super_timing")));
+    print_scheduler(str_format("Super timing %s", status_txt(toggle_cfg_setting("super_timing"))));
 }
 
 // Super TranZit Richtofen EMP: 2 lamp posts instead of 4. Read live by the Super copy of richtofen_sidequest_c,
 // which is only installed on solo TranZit loaded with Super timing and madeup on.
 chat_2emp(args)
 {
-    print_scheduler("Super TranZit 2 EMPs " + status_txt(toggle_cfg_setting("super_2emp")));
-    if(!level.B2EE_SUPER_TIMING || !IS_TRANZIT || !getdvarint("EE_madeup")) print_scheduler("Applies to solo TranZit loaded with ^3super^7 and ^3madeup^7 on");
+    print_scheduler(str_format("Super TranZit 2 EMPs %s", status_txt(toggle_cfg_setting("super_2emp"))));
+    if(!level.B2EE_SUPER_TIMING || !is_tranzit() || !getdvarint("EE_madeup")) print_scheduler("Applies to solo TranZit loaded with ^3super^7 and ^3madeup^7 on");
 }
 
 chat_stats(args)
 {
-    print_scheduler("Display stats " + status_txt(toggle_cfg_setting("show_stats")));
+    print_scheduler(str_format("Display stats %s", status_txt(toggle_cfg_setting("show_stats"))));
 }
 
 chat_timer(args)
 {
-    print_scheduler("HUD Timer " + status_txt(toggle_cfg_setting("hud_timer")) + "^7 - use ^3fast_restart");
+    print_scheduler(str_format("HUD Timer %s^7 - use ^3fast_restart", status_txt(toggle_cfg_setting("hud_timer"))));
 }
 
 // speed toggles, speed 0 or speed 1 sets. Saved per player.
@@ -466,7 +438,7 @@ chat_speed(args)
     if(isdefined(self.speedometer)) self.speedometer destroy();
     if(status) self thread speedometer();
 
-    print_scheduler("Speedometer " + status_txt(status), self);
+    print_scheduler(str_format("Speedometer %s", status_txt(status)), self);
 }
 
 // Host settings back to default. Kept: every player's own speedometer and fridge keys (each has a command for them)
@@ -512,9 +484,9 @@ chat_color(args)
 {
     if(args.size == 1)
     {
-        print_scheduler("Colors: " + color_scope_text(), self);
-        print_scheduler("split " + color_hex_text("split") + "  splitdone " + color_hex_text("splitdone") + "  time " + color_hex_text("time") + "  timedone " + color_hex_text("timedone"), self);
-        print_scheduler("speedlow " + color_hex_text("speedlow") + "  speedmid " + color_hex_text("speedmid") + "  speedhigh " + color_hex_text("speedhigh"), self);
+        print_scheduler(str_format("Colors: %s", color_scope_text()), self);
+        print_scheduler(str_format("split %s  splitdone %s  time %s  timedone %s", color_hex_text("split"), color_hex_text("splitdone"), color_hex_text("time"), color_hex_text("timedone")), self);
+        print_scheduler(str_format("speedlow %s  speedmid %s  speedhigh %s", color_hex_text("speedlow"), color_hex_text("speedmid"), color_hex_text("speedhigh")), self);
         return;
     }
 
@@ -522,7 +494,7 @@ chat_color(args)
     {
         level.B2EE_CFG["color_per_map"] = !int(level.B2EE_CFG["color_per_map"]);
         save_colors();
-        print_scheduler("Colors: " + color_scope_text(), self);
+        print_scheduler(str_format("Colors: %s", color_scope_text()), self);
         return;
     }
 
@@ -537,21 +509,21 @@ chat_color(args)
         foreach(slot in getarraykeys(defaults))
             level.B2EE_CFG[color_key(slot)] = defaults[slot];
         save_colors();
-        print_scheduler("Colors reset (" + color_scope_text() + ")", self);
+        print_scheduler(str_format("Colors reset (%s)", color_scope_text()), self);
         return;
     }
 
     slot = args[1];
     if(!isdefined(level.B2EE_COLOR[slot]))
     {
-        print_scheduler("Color: unknown slot ^3" + slot + "^7, use split, splitdone, time, timedone, speedlow, speedmid, speedhigh", self);
+        print_scheduler(str_format("Color: unknown slot ^3%s^7, use split, splitdone, time, timedone, speedlow, speedmid, speedhigh", slot), self);
         return;
     }
 
     if(args.size == 2)
     {
         c = level.B2EE_COLOR[slot];
-        print_scheduler(slot + " " + color_hex_text(slot) + " (" + c[0] + "," + c[1] + "," + c[2] + "," + c[3] + ", " + color_scope_text() + ")", self);
+        print_scheduler(str_format("%s %s (%s,%s,%s,%s, %s)", slot, color_hex_text(slot), c[0], c[1], c[2], c[3], color_scope_text()), self);
         return;
     }
 
@@ -560,7 +532,7 @@ chat_color(args)
         defaults = color_defaults();
         level.B2EE_CFG[color_key(slot)] = defaults[slot];
         save_colors();
-        print_scheduler(slot + " reset to " + color_hex_text(slot), self);
+        print_scheduler(str_format("%s reset to %s", slot, color_hex_text(slot)), self);
         return;
     }
 
@@ -582,7 +554,7 @@ chat_color(args)
 
     level.B2EE_CFG[color_key(slot)] = values[0] + "," + values[1] + "," + values[2] + "," + values[3];
     save_colors();
-    print_scheduler(slot + " set to " + color_hex_text(slot), self);
+    print_scheduler(str_format("%s set to %s", slot, color_hex_text(slot)), self);
 }
 
 chat_fridge(args)
@@ -597,14 +569,19 @@ chat_fridge(args)
     result = fridge_validation_error(gun);
     if(result != "")
     {
-        print_scheduler("Fridge: " + result, self);
+        print_scheduler(str_format("Fridge: %s", result), self);
         return;
     }
 
     map = level.script;
-    if(int(level.B2EE_CFG["super_timing"])) map = "super";
+    map_name = get_map_name();
+    if(int(level.B2EE_CFG["super_timing"]))
+    {
+        map = "super";
+        map_name = "Super";
+    }
     write_cfg_setting(map + "_fridge_" + self.name, gun);
-    print_scheduler("Set [" + map + "] fridge: ^3" + gun, self);
+    print_scheduler(str_format("Set [%s] fridge: ^3%s", map_name, gun), self);
 }
 
 chat_restart(args)
@@ -704,13 +681,13 @@ setup_splits_and_labels()
     level.B2EE_BRANCH_SPLITS["zm_buried"]["richtofen"] = array("levers");
     level.B2EE_BRANCH_SPLITS["zm_buried"]["maxis"] = array("bells");
 
-    if(IS_BURIED) level thread buried_side_watch();
+    if(is_buried()) level thread buried_side_watch();
 }
 
 timer_start_wait()
 {
     level thread game_start_check();
-    if(IS_MOB) level thread mob_start_check();
+    if(is_mob()) level thread mob_start_check();
     flag_wait("timer_start");
 }
 
@@ -1017,7 +994,7 @@ super_timer()
         if(isdefined(level.B2EE_FINAL_TIME)) break;
         wait 0.05;
     }
-    if(IS_BURIED && isdefined(level.B2EE_FINAL_TIME)) self.timer set_hud_color("timedone");
+    if(is_buried() && isdefined(level.B2EE_FINAL_TIME)) self.timer set_hud_color("timedone");
 }
 
 update_split_hud( time )
@@ -1176,7 +1153,7 @@ color_key(slot)
 color_scope_text()
 {
     if(color_key("split") == COLOR_CFG_PREFIX + "split") return "map wide";
-    return "per map (" + level.script + ")";
+    return str_format("per map (%s)", get_map_name());
 }
 
 // HUD colors as saved in the cfg: "r,g,b,a", each 0-255 (the HUD takes value / 255)
@@ -1354,7 +1331,7 @@ apply_colors()
     if(isdefined(hud) && isdefined(hud.label_hud))
     {
         hud.label_hud set_hud_color("split");
-        if(IS_BURIED && isdefined(level.B2EE_FINAL_TIME)) hud.timer set_hud_color("timedone");
+        if(is_buried() && isdefined(level.B2EE_FINAL_TIME)) hud.timer set_hud_color("timedone");
         else hud.timer set_hud_color("time");
     }
 }
@@ -1385,20 +1362,20 @@ stats_tracking()
     set_dvar_if_unset(completions_string, 0);
 
     //dont track mid run super maps
-    if(!level.B2EE_SUPER_TIMING || IS_TRANZIT)
+    if(!level.B2EE_SUPER_TIMING || is_tranzit())
     {
         flag_wait("timer_start");
         level.B2EE_STATS[restarts_string] = int(level.B2EE_STATS[restarts_string]) + 1;
         setdvar(restarts_string, getdvarint(restarts_string) + 1);
         write_stats();
         wait 1; //wait for welcome message to fade
-        print_scheduler("[Restarts] Total: " + level.B2EE_STATS[restarts_string] + " Session: " + getdvarint(restarts_string));
-        print_scheduler("[Completions] Total: " + level.B2EE_STATS[completions_string] + " Session: " + getdvarint(completions_string));
+        print_scheduler(str_format("[Restarts] Total: %s Session: %s", level.B2EE_STATS[restarts_string], getdvarint(restarts_string)));
+        print_scheduler(str_format("[Completions] Total: %s Session: %s", level.B2EE_STATS[completions_string], getdvarint(completions_string)));
     }
 
     //track completions
     flag_wait("timer_end");
-    if(level.B2EE_SUPER_TIMING && (IS_TRANZIT || IS_DIE_RISE)) return;
+    if(level.B2EE_SUPER_TIMING && (is_tranzit() || is_die_rise())) return;
     level.B2EE_STATS[completions_string] = int(level.B2EE_STATS[completions_string]) + 1;
     setdvar(completions_string, getdvarint(completions_string) + 1);
     write_stats();
@@ -1630,7 +1607,7 @@ add_restricted_dvar_string( dvar_in, string )
 
 upgrade_dvars()
 {
-    if(!IS_VICTIS) return;
+    if(!is_victis_map()) return;
     upgrades = [];
 
     foreach(upgrade in level.pers_upgrades)
@@ -1645,10 +1622,10 @@ upgrade_dvars()
         set_dvar_if_unset(pers_perk, 1);
 
     //Core permaperks: an upgrade with every stat dvar on is given, any dvar at 0 takes it away
-    if(level.B2EE_SUPER_TIMING && !IS_TRANZIT)
+    if(level.B2EE_SUPER_TIMING && !is_tranzit())
     {
         //Super runs keep the upgrades earned on earlier maps, Buried still sets Flopper
-        if(IS_BURIED) force_permaperk("flopper", !upgrade_dvars_on(level.pers_upgrades["flopper"]));
+        if(is_buried()) force_permaperk("flopper", !upgrade_dvars_on(level.pers_upgrades["flopper"]));
         return;
     }
     keys = getarraykeys(level.pers_upgrades);
@@ -1672,7 +1649,7 @@ upgrades_bank()
         self b2_check_pers_upgrade(level.pers_upgrades[level.pers_upgrades_keys[0]]);
 
     //Fridge on Victis maps, only on TranZit during supers
-    if(!level.B2EE_SUPER_TIMING || IS_TRANZIT)
+    if(!level.B2EE_SUPER_TIMING || is_tranzit())
         self player_rig_fridge();
 
     //Core: full bank after the blackscreen
@@ -1767,9 +1744,9 @@ fridge_recorded_ammo(weapon, type)
 fridge_default()
 {
     if(level.B2EE_SUPER_TIMING) return "svu_zm";
-    if(IS_TRANZIT) return "usrpg_upgraded_zm";
-    if(IS_DIE_RISE) return "svu_zm";
-    if(IS_BURIED)
+    if(is_tranzit()) return "usrpg_upgraded_zm";
+    if(is_die_rise()) return "svu_zm";
+    if(is_buried())
     {
         if(IS_SOLO) return "tar21_upgraded_zm+mms";
         return "mp5k_zm";
@@ -1779,7 +1756,7 @@ fridge_default()
 
 fridge_validation_error(weapon)
 {
-    if(!IS_VICTIS) return "Fridge available on TranZit, Die Rise and Buried";
+    if(!is_victis_map()) return "Fridge available on TranZit, Die Rise and Buried";
 
     weapons = [];
 
@@ -1904,14 +1881,14 @@ madeup_replaces()
     }
 
     flag_wait("initial_players_connected");
-    if ( IS_VICTIS ) navcard_set();
+    if ( is_victis_map() ) navcard_set();
     level.starting_player_count = level.players.size;
 }
 
 super_replaces()
 {
     flag_wait("initial_players_connected");
-    if(IS_SOLO && IS_TRANZIT)
+    if(IS_SOLO && is_tranzit())
         replacefunc(getfunction("maps/mp/zm_transit_sq", "richtofen_sidequest_c"), ::replace_richtofen_sidequest_c);
 }
 
