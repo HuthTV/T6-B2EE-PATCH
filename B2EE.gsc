@@ -1679,7 +1679,8 @@ player_fridge_weapon()
 player_rig_fridge()
 {
     weapon = self player_fridge_weapon();
-    self maps\mp\zombies\_zm_stats::clear_stored_weapondata();
+    //The fridge clears correct locker shared locker
+    self maps\mp\zombies\_zm_stats::clear_stored_weapondata("zm_transit");
 
     wpn = [];
     wpn["clip"] = weaponclipsize(weapon);
