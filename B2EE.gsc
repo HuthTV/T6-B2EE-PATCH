@@ -1475,6 +1475,7 @@ run_anticheat()
 dvar_monitor()
 {
     level.B2EE_DVAR_WATERMARKS = [];
+    onclientdvarchanged_callback(::client_dvar_changed);
 
     foreach(player in getplayers())
     {
@@ -1486,7 +1487,6 @@ dvar_monitor()
         }
         else
         {
-            player thread client_dvar_initial_responses();
             player thread player_dvar_monitor();
         }
     }
@@ -1500,25 +1500,22 @@ player_dvar_monitor()
     {
         if(isdefined(level.B2EE_RESTRICTED_DVARS[dvar]))
         {
-            self enableDvarChangedNotify(dvar);
-            self getClientDvar(dvar);
+            self observe_cvar(dvar);
+            self thread client_dvar_initial_response(dvar);
         }
     }
-
-    while(true)
-    {
-        self waittill("dvar_changed", dvar, new, old);
-        report_dvar_violation(self.name, dvar, new);
-    }
+    self thread b2_cvar_watcher();
 }
 
-client_dvar_initial_responses()
+client_dvar_initial_response(dvar)
 {
-    while(!flag("initial_blackscreen_passed"))
-    {
-        self waittill("get_client_dvar_response", dvar, value);
-        report_dvar_violation(self.name, dvar, value);
-    }
+    value = self await_cvar(dvar);
+    if(isdefined(value)) report_dvar_violation(self.name, dvar, value);
+}
+
+client_dvar_changed(dvar, new_value, old_value, is_registered, is_latched)
+{
+    report_dvar_violation(self.name, dvar, new_value);
 }
 
 // Judge the value the dvar ends up with, a restart can send a notify that never sticks
