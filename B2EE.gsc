@@ -126,11 +126,6 @@ setup_start_data()
     level.timing_offset = 0;
     level.non_first_super_map = false;
     flag_wait("initial_players_connected");
-    if(level.B2EE_SUPER_TIMING)
-    {
-        if(is_tranzit() && IS_SOLO && getdvarint("EE_madeup") && int(level.B2EE_CFG["super_2emp"])) print_scheduler("Super EE timing ^2enabled^7, 2 EMPs ^2enabled");
-        else print_scheduler("Super EE timing ^2enabled");
-    }
     level.non_first_super_map = level.B2EE_SUPER_TIMING && (is_die_rise() || is_buried()) && fs_testfile(SUPER_TIME_FILE);
 
     if(level.non_first_super_map)
@@ -188,6 +183,7 @@ on_player_spawned()
 {
     self waittill("spawned_player");
     if(is_victis_map()) self thread upgrades_bank();
+    self thread setup_print();
     wait 2.6;
     self thread welcome_prints();
 }
@@ -209,6 +205,41 @@ welcome_prints()
     wait 0.75;
     print_scheduler(str_format("Source: ^1%s", GIT_LINK), self);
     if(level.B2EE_SUPER_PAUSED) print_scheduler("^1Super mode active^7 - timer not started", self);
+}
+
+// Run setup at spawn, before the intro, as one line so the intro stays within the 4 lines the feed shows
+setup_print()
+{
+    madeup_players = 0;
+    if(isdefined(level.starting_player_count)) madeup_players = level.starting_player_count;
+    text = setup_text(level.script, madeup_players, getdvarint("EE_madeup"), level.B2EE_SUPER_TIMING, int(level.B2EE_CFG["super_2emp"]));
+    if(text != "") print_scheduler(text, self);
+}
+
+// Order: madeup EE mod, Super timing, 2 EMP. "" when none applies, pipes only between parts that show.
+// Madeup mod runs for TranZit solo, Die Rise 1 to 3 players, Buried 1 and 2 (3 players run vanilla like 4).
+// 2 EMP only applies to Super on solo TranZit with madeup on
+setup_text(map, players, madeup, super_timing, two_emp_setting)
+{
+    parts = [];
+    if(madeup && players > 0 && ((map == "zm_transit" && players == 1) || (map == "zm_highrise" && players <= 3) || (map == "zm_buried" && players <= 2)))
+    {
+        size = "Solo";
+        if(players > 1) size = players + "p";
+        parts[parts.size] = str_format("^1%s^7 EE mod", size);
+    }
+    if(super_timing)
+    {
+        parts[parts.size] = "^1Super^7 EE timing";
+        if(map == "zm_transit" && players == 1 && madeup && two_emp_setting) parts[parts.size] = "^52 EMP"; //turquoise tail, always last
+    }
+    text = "";
+    for(i = 0; i < parts.size; i++)
+    {
+        if(i > 0) text += "^7 | ";
+        text += parts[i];
+    }
+    return text;
 }
 
 compose_welcome_print()
